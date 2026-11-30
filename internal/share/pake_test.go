@@ -83,3 +83,90 @@ func TestPAKEStoreKeepsVerifiedIdentity(t *testing.T) {
 		t.Fatal("old records changed")
 	}
 }
+
+func TestPAKEFinishSingleUseAndExpired(t *testing.T) {
+	for _, expired := range []bool{false, true} {
+		st := open(t)
+		s := NewServer(t.TempDir(), st)
+		code := s.Code()
+		binding := pairingContext("C", "S", "server", "fpS", "client", "fpC")
+		server, err := binding.exchange(code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client, err := binding.exchange(code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shared, err := client.sharedPoint(server.public)
+		if err != nil {
+			t.Fatal(err)
+		}
+		isk := cpaceISK(binding.sid, shared, server.public, binding.serverAD, client.public, binding.clientAD)
+		aead, err := tokenCipher(isk, "client")
+		if err != nil {
+			t.Fatal(err)
+		}
+		expiry := time.Now().Add(time.Minute)
+		if expired {
+			expiry = time.Now().Add(-time.Second)
+		}
+		s.pending = map[string]pakePending{"session": {device: "client", fp: "fpC", expires: expiry, binding: binding, exchange: server}}
+		q := pakeFinishRequest{Device: "client", Session: "session", Public: client.public, MAC: cpaceConfirmation(binding.sid, isk, client.public, binding.clientAD), Sealed: aead.Seal(nil, nil, []byte(randomHex(32)), binding.sid)}
+		results := make(chan int, 2)
+		for range 2 {
+			go func() { s.mu.Lock(); _, status := s.finishLocked(q, "fpC"); s.mu.Unlock(); results <- status }()
+		}
+		successes := 0
+		for range 2 {
+			switch status := <-results; status {
+			case http.StatusOK:
+				successes++
+			case http.StatusForbidden:
+			default:
+				t.Fatalf("unexpected status %d", status)
+			}
+		}
+		expected := 1
+		if expired {
+			expected = 0
+		}
+		if successes != expected || s.failures != 0 || (s.Code() == code) != expired {
+			t.Fatalf("expired %t successes %d failures %d", expired, successes, s.failures)
+		}
+		reopened, err := OpenStore(st.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, paired := reopened.Paired("client")
+		_, granted := reopened.granted("client")
+		if paired == expired || granted == expired {
+			t.Fatal("unexpected persisted credentials")
+		}
+	}
+}
+
+func TestPAKEInvalidServerAnswerWritesNeitherCredential(t *testing.T) {
+	st := open(t)
+	c := NewClient(st, "client")
+	peer := Peer{Device: "server"}
+	binding := pairingContext("C", "S", "server", "fpS", "client", "fpC")
+	var isk [64]byte
+	public := []byte("test point")
+	for _, mac := range [][]byte{nil, cpaceConfirmation(binding.sid, isk, public, binding.serverAD)} {
+		err := c.acceptPAKEAnswer(peer, "fpS", "unused", binding, isk, public, pakeAnswer{MAC: mac, Sealed: []byte("invalid ciphertext")})
+		if !errors.Is(err, ErrWrongCode) {
+			t.Fatal(err)
+		}
+		reopened, err := OpenStore(st.dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := reopened.Paired(peer.Device); ok {
+			t.Fatal("unexpected pin")
+		}
+		if _, ok := reopened.granted(peer.Device); ok {
+			t.Fatal("unexpected grant")
+		}
+	}
+}

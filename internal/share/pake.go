@@ -237,7 +237,11 @@ func (c *Client) pairPAKE(ctx context.Context, peer Peer, code string) error {
 	if err != nil {
 		return err
 	}
-	if !hmac.Equal(answer.MAC, cpaceConfirmation(binding.sid, isk, offer.Public, binding.serverAD)) {
+	return c.acceptPAKEAnswer(peer, seen, back, binding, isk, offer.Public, answer)
+}
+
+func (c *Client) acceptPAKEAnswer(peer Peer, seen, back string, binding pakeContext, isk [64]byte, serverPublic []byte, answer pakeAnswer) error {
+	if !hmac.Equal(answer.MAC, cpaceConfirmation(binding.sid, isk, serverPublic, binding.serverAD)) {
 		return ErrWrongCode
 	}
 	sa, err := tokenCipher(isk, "server")
