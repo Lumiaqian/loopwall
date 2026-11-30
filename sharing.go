@@ -25,15 +25,11 @@ import (
 // Macs it finds and pulls copies of videos from. Its fields change on the
 // main thread only.
 type sharing struct {
-	nearby       platform.Nearby
-	prompt       platform.NearbyEvent
-	nearbyTicket string
-	selected     share.Peer
-	store        *share.Store
-	server       *share.Server
-	client       *share.Client
-	name         string // this Mac's name on the network
-	err          string // why sharing could not start, if it could not
+	store  *share.Store
+	server *share.Server
+	client *share.Client
+	name   string // this Mac's name on the network
+	err    string // why sharing could not start, if it could not
 
 	// browsing is read by the ticker, off the main thread.
 	browsing atomic.Bool
@@ -138,9 +134,6 @@ func (a *application) startSharing() {
 			_ = s.server.Stop()
 		}
 	}
-	if err == nil {
-		a.configureNearby()
-	}
 	if err != nil {
 		s.err = err.Error()
 	}
@@ -153,7 +146,6 @@ func (a *application) stopSharing() {
 	}
 	_ = a.host.StopAdvertising()
 	_ = s.server.Stop()
-	a.configureNearby()
 	s.err = ""
 }
 
@@ -296,7 +288,6 @@ func (a *application) browse() {
 		return
 	}
 	s.browsing.Store(true)
-	a.configureNearby()
 	go func() {
 		peers, ok := a.findPeers()
 		mygo.RunOnMain(func() {
@@ -506,7 +497,7 @@ func pairingInputFeedback(raw string) (kind pairingHintKind, text string, canSub
 	case n > 32:
 		return pairingHintWarning, fmt.Sprintf("已输入 %d 位，超出 32 位配对码长度", n), false
 	case allDigits && n < 6:
-		return pairingHintProgress, fmt.Sprintf("已输入 %d / 32 位（旧版为 6 位数字）", n), false
+		return pairingHintProgress, fmt.Sprintf("已输入 %d / 6 位数字", n), false
 	default:
 		return pairingHintProgress, fmt.Sprintf("已输入 %d / 32 位", n), false
 	}

@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-func TestSharingOffLeavesNearbyUninitialized(t *testing.T) {
+func TestSharingOffLeavesServerStopped(t *testing.T) {
 	mygo.App.SetPath(mygo.PathUserData, t.TempDir())
 	t.Cleanup(func() { mygo.App.SetPath(mygo.PathUserData, "") })
 	a := &application{root: t.TempDir(), host: &fakeHost{}}
@@ -23,10 +23,8 @@ func TestSharingOffLeavesNearbyUninitialized(t *testing.T) {
 	if a.share == nil {
 		t.Fatal(a.status)
 	}
-	a.configureNearby()
-	a.pollNearby()
-	if a.share.nearby != nil || a.share.server.Port() != 0 || a.status != "" {
-		t.Fatalf("idle sharing initialized Nearby or reported an error: %q", a.status)
+	if a.share.server.Port() != 0 || a.status != "" {
+		t.Fatalf("idle sharing started server or reported an error: %q", a.status)
 	}
 }
 

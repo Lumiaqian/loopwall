@@ -118,10 +118,9 @@ jobs:
           path = Path("dist/darwin-arm64/Loopwall.app/Contents/Info.plist")
           with path.open("rb") as file:
               info = plistlib.load(file)
-          for key in ("NSBluetoothAlwaysUsageDescription", "NSLocalNetworkUsageDescription"):
-              value = info.get(key)
-              if not isinstance(value, str) or not value.strip():
-                  raise SystemExit(f"{path}: missing or empty {key}")
+          value = info.get("NSLocalNetworkUsageDescription")
+          if not isinstance(value, str) or not value.strip():
+              raise SystemExit(f"{path}: missing local network usage description")
           PYTHON
 
       - name: Package

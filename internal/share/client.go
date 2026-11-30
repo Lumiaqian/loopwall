@@ -61,9 +61,7 @@ func NewClient(store *Store, name string) *Client { return &Client{store: store,
 // A long code names the certificate of the Mac that shows it: the
 // handshake fails, before anything is sent, with ErrFingerprintMismatch
 // unless the peer presents that. This Mac presents its own certificate
-// too, so the peer can bind what it grants to it. Six digits are the
-// legacy code, of versions before the long one: they pin whatever certificate
-// answers, and cannot tell an impersonator.
+// too, so the peer can bind what it grants to it. Six digits select the mutually confirmed CPace exchange.
 func (c *Client) Pair(ctx context.Context, peer Peer, code string) error {
 	if IsLegacyCode(code) {
 		return c.pairPAKE(ctx, peer, LegacySecret(code))
@@ -81,18 +79,6 @@ func (c *Client) PairLegacy(ctx context.Context, peer Peer, code string) error {
 		return ErrCodeFormat
 	}
 	return c.pair(ctx, peer, LegacySecret(code), nil, 0)
-}
-
-// PairNearby redeems a one-use invitation received over confirmed Nearby
-// Connections. The advertised address is only a route to the pinned certificate.
-func (c *Client) PairNearby(ctx context.Context, peer Peer, fingerprint, ticket string) error {
-	if !hex64(fingerprint) || !hex64(ticket) {
-		return ErrCodeFormat
-	}
-	if prior, ok := c.store.Paired(peer.Device); ok && prior.Verified && prior.Fingerprint != fingerprint {
-		return ErrFingerprintMismatch
-	}
-	return c.pair(ctx, peer, ticket, func(fp string) bool { return fp == fingerprint }, nearbyVersion)
 }
 
 func (c *Client) pair(ctx context.Context, peer Peer, secret string, matches func(string) bool, version int) (err error) {
