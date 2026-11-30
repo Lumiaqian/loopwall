@@ -110,7 +110,7 @@ func TestPairingInputHelpers(t *testing.T) {
 		{"typo v2", typo, pairingHintWarning, false, share.ErrCodeTypo.Error()},
 		{"bad char", "ABCD@1234", pairingHintWarning, false, "只能包含字母"},
 		{"too long", valid + "AAAA", pairingHintWarning, false, "超出 32 位"},
-		{"digits progress", "1234", pairingHintProgress, false, "4 / 32"},
+		{"digits progress", "1234", pairingHintProgress, false, "4 / 6"},
 		{"alpha progress", "ABCD-EFGH", pairingHintProgress, false, "8 / 32"},
 	}
 	for _, tc := range cases {

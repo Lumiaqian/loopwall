@@ -60,8 +60,8 @@ Loopwall 使用 **Go（[MyGO](https://github.com/egoist/mygo) `v0.10.0` + [`mygo
 - **Liquid Glass 分层外观**：提供 `无 / 标准 / 极致` 三档液态玻璃效果、跟随系统 / 浅色 / 深色外观以及 `6` 组强调色（紫 / 蓝 / 粉 / 橙 / 绿 / 跟随系统）；全应用与托盘菜单统一简体中文，界面配色与排版 token 受 `design_test.go` 与 [设计系统](docs/design/README.md) 约束。
 
 ### 3. 局域网共享与双 Mac 短码双向互传
-- **核对短码、一次配对双向互通**：在「设置 → 局域网共享」开启「共享我的资料库」后，通过 Bonjour（`_loopwall._tcp`）与本地只读 HTTPS 服务发布资料库。在另一台 Mac 的「附近的 Mac」选中对方并点「核对短码配对」，双机核对短码后均点击「两边一致」即可完成双向配对，互相浏览并无损拉取原片（列表掉线保留 `30` 秒防抖，传输完成后与对方离线无关）。
-- **蓝牙按需初始化与端到端校验**：附近设备配对组件仅在开启局域网共享或进入「附近的 Mac」时才按需初始化。传输层采用本地 `0600` 自签名 TLS 证书与双向指纹绑定，令牌仅存 SHA-256 摘要，一次性配对码/邀请仅可成功兑换一次且连续输错 `5` 次作废；兼容旧版 6 位配对码但默认拒绝（需共享方手动开启并标为不安全）。权限缺失或发布异常时直接提示原因与系统设置入口（排查详见 [局域网排查手册](docs/LAN-TROUBLESHOOTING.md)）。
+- 在「设置 → 局域网共享」开启共享，在另一台 Mac 的「附近的 Mac」输入共享方的六位码即可配对。双方都开启共享后，可以互相浏览资料库并下载原片。
+- 配对通过 CPace 和双方实际出示的 TLS 证书绑定设备身份。一次性码使用后轮换，连续五次验证失败后失效。旧版完整码在设置中展开查看。
 
 ### 4. Ed25519 签名自动更新与旧版平滑迁移
 - **应用内签名更新（0.1.2+）**：通过 `MyGO plugins/updater` 每日自动或手动检查 GitHub Releases 最新版本，校验 `update-darwin-arm64.json` 与 `loopwall-*.tar.gz` 的 Ed25519 签名后替换重启，并在新版首次启动时自动重注册壁纸扩展与重建 `WallpaperAgent`。
@@ -81,7 +81,7 @@ Loopwall 使用 **Go（[MyGO](https://github.com/egoist/mygo) `v0.10.0` + [`mygo
 | 命令行批量导入 | 执行 `open -n -W "$HOME/Applications/Loopwall.app" --args --import "/path/a.mp4" "/path/b.mov"`（请使用绝对路径）。管理端未运行时导入完成即自动退出；运行中则转交导入并立刻返回（建议先删旧的 `import-result.json` 再等待新结果写入容器 `Documents/`） |
 | 轮播主题切换 | 「播放与显示器 → 轮播主题」创建、重命名、删除或切换主题；删除主题不会删除资料库视频 |
 | 单屏固定循环 | 显示器卡片「播放」菜单，或资料库卡片「⋯ → 设为壁纸」；解除后继续按当前主题轮播 |
-| 局域网共享与配对 | 「设置 → 局域网共享」开启共享后，在另一台 Mac「附近的 Mac」选中对方并「核对短码配对」（旧版兼容亦支持复制 32 位配对码粘贴）；需允许本地网络、蓝牙（附近发现）与防火墙传入连接 |
+| 局域网共享与配对 | 在另一台 Mac 输入共享方的六位码。允许本地网络及防火墙传入连接。 |
 | 关闭窗口 / 退出管理端 | 关闭主窗口仅收起到菜单栏；菜单栏可快速切换「省电模式」，选「退出管理端（壁纸继续播放）」后扩展仍持续播放 |
 | 修复卡死壁纸 | 点击界面提示的「修复壁纸」核对扩展登记并逐屏检查恢复，或在退出管理端后执行 `killall -TERM WallpaperAgent` |
 
@@ -130,9 +130,9 @@ Go 主应用负责 UI、主题与配置写入，Swift 扩展与原生模块负�
 |---|---|
 | [`main.go`](main.go) / [`views.go`](views.go) / [`look.go`](look.go) / [`widgets.go`](widgets.go) | MyGO 主应用入口、菜单栏常驻、全局快捷键、Liquid Glass 三档外观分层与通用组件 |
 | [`view_library.go`](view_library.go) / [`view_playlist.go`](view_playlist.go) / [`view_settings.go`](view_settings.go) | 资料库搜索筛选、多主题播放顺序与显示器控制、偏好设置界面 |
-| [`prefs.go`](prefs.go) / [`preview.go`](preview.go) / [`sharing.go`](sharing.go) / [`nearby.go`](nearby.go) / [`nearby_pairing.go`](nearby_pairing.go) / [`recovery.go`](recovery.go) / [`repair.go`](repair.go) / [`update.go`](update.go) | 偏好迁移、原生播放器预览窗、局域网共享与附近短码配对、扩展登记核对与 `WallpaperAgent` 恢复、应用内签名更新 |
+| [`prefs.go`](prefs.go) / [`preview.go`](preview.go) / [`sharing.go`](sharing.go) / [`nearby.go`](nearby.go) / [`recovery.go`](recovery.go) / [`repair.go`](repair.go) / [`update.go`](update.go) | 偏好迁移、原生播放器预览窗、局域网共享与附近短码配对、扩展登记核对与 `WallpaperAgent` 恢复、应用内签名更新 |
 | [`internal/catalog`](internal/catalog) | 资料库 APFS 克隆导入校验、多主题原子 `catalog.json` 发布、旧版 Phosphene Go 迁移与安全删除清理 |
-| [`internal/platform`](internal/platform) | Swift 原生媒体探测、缩略图生成、稳定显示器 UUID、Bonjour 与 Nearby 附近发现桥接 |
+| [`internal/platform`](internal/platform) | Swift 原生媒体探测、缩略图生成、稳定显示器 UUID、Bonjour 局域网发现桥接 |
 | [`internal/share`](internal/share) | 局域网共享服务端 / 客户端（HTTPS + 证书指纹双向 TLS 配对 + 令牌校验 + `Range` 原片拉取） |
 | [`internal/release`](internal/release) & [`cmd/updatepack`](cmd/updatepack) | 为含嵌入式 `.appex` 扩展的完整包体生成 Ed25519 签名更新归档与 `update-darwin-arm64.json` |
 | [`LoopwallExtension`](LoopwallExtension) | 独立 Swift 6 墙纸扩展：系统接入、原生解码、多屏交错轮播、单屏固定、省电暂停、锁屏亮屏与几何恢复 |

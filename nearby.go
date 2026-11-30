@@ -26,9 +26,6 @@ func (a *application) nearbyView(c *ui.Context) {
 	pageFrame(c, "附近的 Mac", "从同一网络中开启了共享的 Mac 导入视频，原画质复制到本机", nil, func(top float32) {
 		scrollBody(c, top, 0, func() {
 			s := a.share
-			if s != nil && (s.prompt.Kind == "verify" || s.prompt.Kind == "approved") {
-				a.verifyNearbyView(c)
-			}
 			switch {
 			case s == nil:
 				emptyState(c, iconNearby, "局域网共享不可用", "无法读取共享设置，请重新打开 App。")
