@@ -314,7 +314,7 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.store.checkIdentity(req.Device, bound); err != nil {
-		http.Error(w, "identity changed", 409)
+		http.Error(w, "identity changed", http.StatusConflict)
 		return
 	}
 	s.mu.Lock()

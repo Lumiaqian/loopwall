@@ -60,22 +60,22 @@ func (s *Server) pakeStart(w http.ResponseWriter, r *http.Request) {
 	var q pakeStartRequest
 	fp, ok := peerFingerprint(r)
 	if !ok || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil || q.Device == "" || len(q.Device) > 64 || len(q.Name) > 128 || !hex64(q.Nonce) || q.Suite != pakeSuite {
-		http.Error(w, "invalid start", 400)
+		http.Error(w, "invalid start", http.StatusBadRequest)
 		return
 	}
 	sfp, err := s.store.CertFingerprint()
 	if err != nil {
-		http.Error(w, "local identity unavailable", 500)
+		http.Error(w, "local identity unavailable", http.StatusInternalServerError)
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.store.checkIdentity(q.Device, fp) != nil {
-		http.Error(w, "identity changed", 409)
+		http.Error(w, "identity changed", http.StatusConflict)
 		return
 	}
 	if s.code == "" {
-		http.Error(w, "code expired", 403)
+		http.Error(w, "code expired", http.StatusForbidden)
 		return
 	}
 	now := time.Now()
@@ -85,14 +85,14 @@ func (s *Server) pakeStart(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(s.pending) >= 8 {
-		http.Error(w, "busy", 429)
+		http.Error(w, "busy", http.StatusTooManyRequests)
 		return
 	}
 	id := randomHex(32)
 	ctx := pairingContext(q.Nonce, id, s.store.Device(), sfp, q.Device, fp)
 	x, err := ctx.exchange(s.code)
 	if err != nil {
-		http.Error(w, "exchange unavailable", 500)
+		http.Error(w, "exchange unavailable", http.StatusInternalServerError)
 		return
 	}
 	if s.pending == nil {
@@ -105,14 +105,14 @@ func (s *Server) pakeFinish(w http.ResponseWriter, r *http.Request) {
 	var q pakeFinishRequest
 	fp, ok := peerFingerprint(r)
 	if !ok || json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil {
-		http.Error(w, "invalid finish", 400)
+		http.Error(w, "invalid finish", http.StatusBadRequest)
 		return
 	}
 	s.mu.Lock()
 	a, status := s.finishLocked(q, fp)
 	s.mu.Unlock()
-	if status != 200 {
-		if status == 403 {
+	if status != http.StatusOK {
+		if status == http.StatusForbidden {
 			time.Sleep(s.failDelay)
 		}
 		http.Error(w, http.StatusText(status), status)
@@ -123,19 +123,19 @@ func (s *Server) pakeFinish(w http.ResponseWriter, r *http.Request) {
 func (s *Server) finishLocked(q pakeFinishRequest, fp string) (a pakeAnswer, status int) {
 	p, ok := s.pending[q.Session]
 	if !ok || p.fp != fp || p.device != q.Device {
-		return a, 403
+		return a, http.StatusForbidden
 	}
 	delete(s.pending, q.Session)
 	if s.code == "" || !time.Now().Before(p.expires) {
-		return a, 403
+		return a, http.StatusForbidden
 	}
 	if s.store.checkIdentity(p.device, fp) != nil {
-		return a, 409
+		return a, http.StatusConflict
 	}
 	ctx := p.binding
 	shared, err := p.exchange.sharedPoint(q.Public)
 	if err != nil {
-		return a, 400
+		return a, http.StatusBadRequest
 	}
 	isk := cpaceISK(ctx.sid, shared, p.exchange.public, ctx.serverAD, q.Public, ctx.clientAD)
 	if !hmac.Equal(q.MAC, cpaceConfirmation(ctx.sid, isk, q.Public, ctx.clientAD)) {
@@ -144,29 +144,29 @@ func (s *Server) finishLocked(q pakeFinishRequest, fp string) (a pakeAnswer, sta
 			s.code = ""
 			clear(s.pending)
 		}
-		return a, 403
+		return a, http.StatusForbidden
 	}
 	ca, err := tokenCipher(isk, "client")
 	if err != nil {
-		return a, 500
+		return a, http.StatusInternalServerError
 	}
 	back, err := ca.Open(nil, nil, q.Sealed, ctx.sid)
 	if err != nil || !hex64(string(back)) {
-		return a, 400
+		return a, http.StatusBadRequest
 	}
 	sa, err := tokenCipher(isk, "server")
 	if err != nil {
-		return a, 500
+		return a, http.StatusInternalServerError
 	}
 	token := randomHex(32)
 	if err = s.store.commitPair(q.Device, p.name, fp, token, string(back)); err != nil {
 		if errors.Is(err, ErrChangedCertificate) {
-			return a, 409
+			return a, http.StatusConflict
 		}
-		return a, 500
+		return a, http.StatusInternalServerError
 	}
 	s.rotateCodeLocked()
-	return pakeAnswer{cpaceConfirmation(ctx.sid, isk, p.exchange.public, ctx.serverAD), sa.Seal(nil, nil, []byte(token), ctx.sid)}, 200
+	return pakeAnswer{cpaceConfirmation(ctx.sid, isk, p.exchange.public, ctx.serverAD), sa.Seal(nil, nil, []byte(token), ctx.sid)}, http.StatusOK
 }
 
 func (c *Client) pairPAKE(ctx context.Context, peer Peer, code string) error {
@@ -197,13 +197,13 @@ func (c *Client) pairPAKE(ctx context.Context, peer Peer, code string) error {
 		}
 		defer resp.Body.Close()
 		switch resp.StatusCode {
-		case 200:
+		case http.StatusOK:
 			return json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(reply)
-		case 403:
+		case http.StatusForbidden:
 			return ErrWrongCode
-		case 404:
+		case http.StatusNotFound:
 			return ErrPAKEUnsupported
-		case 409:
+		case http.StatusConflict:
 			return ErrChangedCertificate
 		default:
 			return errors.New(resp.Status)
