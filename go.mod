@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/Lumiaqian/mygo-ui-sdk v0.1.1
 	github.com/bwesterb/go-ristretto v1.2.3
-	github.com/cloudflare/circl v1.6.2
+	github.com/cloudflare/circl v1.6.3
 	github.com/egoist/mygo v0.10.0
 	golang.org/x/sys v0.48.0
 )
