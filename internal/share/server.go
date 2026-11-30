@@ -100,6 +100,7 @@ type Server struct {
 	code        string
 	failures    int
 	allowLegacy bool
+	pending     map[string]pakePending
 	nearby      nearbyInvitation
 	srv         *http.Server
 	port        int
@@ -150,6 +151,7 @@ func (s *Server) NewCode() {
 }
 
 func (s *Server) rotateCodeLocked() {
+	clear(s.pending)
 	previous := s.code
 	for s.code == previous {
 		n, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
@@ -249,6 +251,7 @@ func (s *Server) Port() int {
 func (s *Server) Stop() error {
 	s.mu.Lock()
 	s.nearby = nearbyInvitation{}
+	clear(s.pending)
 	srv := s.srv
 	s.srv, s.port = nil, 0
 	s.mu.Unlock()
@@ -261,6 +264,8 @@ func (s *Server) Stop() error {
 // Handler is the server's routes.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/pair/pake/start", s.pakeStart)
+	mux.HandleFunc("POST /v1/pair/pake/finish", s.pakeFinish)
 	mux.HandleFunc("POST /v1/pair", s.pair)
 	mux.Handle("POST /v1/unpair", s.authorized(s.unpair))
 	mux.Handle("GET /v1/library", s.authorized(s.library))
@@ -306,6 +311,10 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 		// digits.
 		w.Header().Set(errHeader, errLegacyDenied)
 		http.Error(w, "legacy pairing is off", http.StatusForbidden)
+		return
+	}
+	if err := s.store.checkIdentity(req.Device, bound); err != nil {
+		http.Error(w, "identity changed", 409)
 		return
 	}
 	s.mu.Lock()

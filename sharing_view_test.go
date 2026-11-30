@@ -42,7 +42,7 @@ func TestShareViewsShowThePairingCode(t *testing.T) {
 	if err := tt.Click("显示完整配对码"); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{first, second, "复制", "换一个", "旧版兼容选项", "附近有同名的 Mac，请核对配对码后再配对", legacyTypedWarning} {
+	for _, want := range []string{first, second, "复制", "换一个", "旧版兼容选项", "附近有同名的 Mac，请核对配对码后再配对", "六位安全配对码"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Errorf("the views do not show %q", want)
 		}
@@ -105,7 +105,7 @@ func TestPairingInputHelpers(t *testing.T) {
 		wantSubst string
 	}{
 		{"empty", "   ", pairingHintNone, false, ""},
-		{"legacy", "596 355", pairingHintWarning, true, legacyTypedWarning},
+		{"legacy", "596 355", pairingHintValid, true, "六位安全配对码"},
 		{"valid v2", valid, pairingHintValid, true, "配对码格式正确"},
 		{"typo v2", typo, pairingHintWarning, false, share.ErrCodeTypo.Error()},
 		{"bad char", "ABCD@1234", pairingHintWarning, false, "只能包含字母"},
@@ -156,6 +156,9 @@ func TestPairingNarrowLayoutPasteTypoAndCopyFeedback(t *testing.T) {
 		t.Fatalf("pair button out of 760px bounds: ok=%v rect=%+v", ok, r)
 	}
 
+	if err := tt.Click("显示完整配对码"); err != nil {
+		t.Fatal(err)
+	}
 	// Copy button flips to "已复制" in-place and reverts after 2 seconds.
 	if err := tt.Click("复制"); err != nil {
 		t.Fatal(err)

@@ -38,7 +38,7 @@ func TestLegacyPairingIsOffByDefault(t *testing.T) {
 	secret := s.Code()
 	client := NewClient(open(t), "新版")
 
-	if err := client.Pair(ctx, peer, secret); !errors.Is(err, ErrLegacyDenied) {
+	if err := client.PairLegacy(ctx, peer, secret); !errors.Is(err, ErrLegacyDenied) {
 		t.Fatalf("a new client with the legacy code: %v, want ErrLegacyDenied", err)
 	}
 	if _, ok := client.store.granted(peer.Device); ok {
@@ -86,7 +86,7 @@ func TestLegacyPairingWhenAllowed(t *testing.T) {
 	}
 
 	legacy := NewClient(open(t), "新版甲")
-	if err := legacy.Pair(ctx, peer, s.Code()); err != nil {
+	if err := legacy.PairLegacy(ctx, peer, s.Code()); err != nil {
 		t.Fatal(err)
 	}
 	if p, ok := legacy.store.Paired(peer.Device); !ok || p.Verified {

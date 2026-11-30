@@ -110,7 +110,7 @@ func TestLegacyPairingCannotDetectImpersonation(t *testing.T) {
 	rec := &recorder{next: NewServer(root, attackerStore).Handler()}
 	addr := startTLS(t, attackerStore, rec)
 	client := NewClient(open(t), "客厅的 Mac")
-	_ = client.Pair(context.Background(), Peer{Name: real.Name, Device: real.Device, Addr: addr}, s.Code())
+	_ = client.PairLegacy(context.Background(), Peer{Name: real.Name, Device: real.Device, Addr: addr}, s.Code())
 	got := rec.seen()
 	if len(got) != 1 || !strings.Contains(got[0], s.Code()) {
 		t.Fatalf("the impersonator was expected to receive the legacy code, got %q", got)

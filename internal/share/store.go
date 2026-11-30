@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"maps"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -108,6 +109,9 @@ func (st *Store) Device() string {
 func (st *Store) Grant(device, name, token, clientFingerprint string) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	if err := st.checkIdentityLocked(device, clientFingerprint); err != nil {
+		return err
+	}
 	if st.s.Granted == nil {
 		st.s.Granted = map[string]Granted{}
 	}
@@ -156,6 +160,13 @@ func (st *Store) restoreGrant(device string, g Granted) error {
 func (st *Store) Pair(device string, p Paired) error {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	fp := ""
+	if p.Verified {
+		fp = p.Fingerprint
+	}
+	if err := st.checkIdentityLocked(device, fp); err != nil {
+		return err
+	}
 	if st.s.Peers == nil {
 		st.s.Peers = map[string]Paired{}
 	}
@@ -282,4 +293,41 @@ func randomHex(n int) string {
 		panic(errors.New("share: no randomness: " + err.Error()))
 	}
 	return hex.EncodeToString(b)
+}
+
+func (st *Store) checkIdentity(device, fp string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.checkIdentityLocked(device, fp)
+}
+
+func (st *Store) checkIdentityLocked(device, fp string) error {
+	if p := st.s.Peers[device]; p.Verified && p.Fingerprint != fp {
+		return ErrChangedCertificate
+	}
+	if pin := st.s.Granted[device].ClientFingerprint; pin != "" && pin != fp {
+		return ErrChangedCertificate
+	}
+	return nil
+}
+
+// commitPair saves both directions in one atomic replacement.
+func (st *Store) commitPair(device, name, fp, incoming, outgoing string) error {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if err := st.checkIdentityLocked(device, fp); err != nil {
+		return err
+	}
+	next := st.s
+	next.Granted = make(map[string]Granted, len(st.s.Granted)+1)
+	maps.Copy(next.Granted, st.s.Granted)
+	next.Peers = make(map[string]Paired, len(st.s.Peers)+1)
+	maps.Copy(next.Peers, st.s.Peers)
+	next.Peers[device] = Paired{Name: name, Fingerprint: fp, Token: outgoing, Verified: true}
+	next.Granted[device] = Granted{Name: name, ClientFingerprint: fp, TokenHash: hashHex(incoming), PairedAt: time.Now().Unix()}
+	if err := catalog.AtomicJSON(st.path(), next); err != nil {
+		return err
+	}
+	st.s = next
+	return nil
 }
