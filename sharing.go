@@ -50,6 +50,7 @@ type sharing struct {
 	copiedUntil    time.Time
 	showManualCode bool
 	manualPeer     string
+	legacyPeer     string
 
 	// showLegacyPairing expands the legacy 6-digit pairing controls when toggled.
 	showLegacyPairing bool
@@ -384,10 +385,16 @@ func (a *application) pair(p share.Peer) {
 		return
 	}
 	s.pairing[p.Device] = true
+	legacy := s.legacyPeer == p.Device && s.manualPeer == p.Device && share.IsLegacyCode(code)
+	s.legacyPeer = ""
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		err := s.client.Pair(ctx, p, code)
+		pair := s.client.Pair
+		if legacy {
+			pair = s.client.PairLegacy
+		}
+		err := pair(ctx, p, code)
 		mygo.RunOnMain(func() {
 			s.pairing[p.Device] = false
 			if err != nil {
@@ -466,7 +473,7 @@ func pairingInputFeedback(raw string) (kind pairingHintKind, text string, canSub
 		return pairingHintNone, "", false
 	}
 	if share.IsLegacyCode(cleaned) {
-		return pairingHintWarning, legacyTypedWarning, true
+		return pairingHintValid, "六位安全配对码", true
 	}
 	compact := strings.NewReplacer(" ", "", "-", "", "\t", "").Replace(cleaned)
 	if compact == "" {

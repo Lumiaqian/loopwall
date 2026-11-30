@@ -66,13 +66,21 @@ func NewClient(store *Store, name string) *Client { return &Client{store: store,
 // answers, and cannot tell an impersonator.
 func (c *Client) Pair(ctx context.Context, peer Peer, code string) error {
 	if IsLegacyCode(code) {
-		return c.pair(ctx, peer, LegacySecret(code), nil, 0)
+		return c.pairPAKE(ctx, peer, LegacySecret(code))
 	}
 	pc, err := ParsePairCode(code) // a mistyped code goes nowhere
 	if err != nil {
 		return err
 	}
 	return c.pair(ctx, peer, pc.Secret, pc.Matches, pairVersion)
+}
+
+// PairLegacy sends a six-digit secret only after explicit legacy-mode selection.
+func (c *Client) PairLegacy(ctx context.Context, peer Peer, code string) error {
+	if !IsLegacyCode(code) {
+		return ErrCodeFormat
+	}
+	return c.pair(ctx, peer, LegacySecret(code), nil, 0)
 }
 
 // PairNearby redeems a one-use invitation received over confirmed Nearby
@@ -108,6 +116,13 @@ func (c *Client) pair(ctx context.Context, peer Peer, secret string, matches fun
 	}()
 	var seen string
 	check := func(fp string) error {
+		identity := fp
+		if matches == nil {
+			identity = ""
+		}
+		if err := c.store.checkIdentity(peer.Device, identity); err != nil {
+			return err
+		}
 		if matches != nil && !matches(fp) {
 			return ErrFingerprintMismatch
 		}
@@ -122,8 +137,9 @@ func (c *Client) pair(ctx context.Context, peer Peer, secret string, matches fun
 		if matches != nil {
 			bound = fp
 		}
-		granted = true
-		return c.store.Grant(peer.Device, peer.Name, back, bound)
+		err := c.store.Grant(peer.Device, peer.Name, back, bound)
+		granted = err == nil
+		return err
 	}
 	req := pairRequest{Device: c.store.Device(), Name: c.name, Code: secret,
 		Back: &backAccess{Token: back, Fingerprint: Fingerprint(cert.Certificate[0])}}
@@ -341,7 +357,8 @@ func httpClient(cert *tls.Certificate, check, after func(fingerprint string) err
 	}
 	dialer := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 5 * time.Second}, Config: cfg}
 	return &http.Client{
-		Timeout: timeout,
+		Timeout:       timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		Transport: &http.Transport{
 			DisableKeepAlives: true, // a client per request
 			DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {

@@ -66,7 +66,7 @@ const codeFont = "SF Mono, Menlo, monospace"
 
 // legacyTypedWarning is what typing six digits is told: the legacy code is
 // no proof of whom it is paired with.
-const legacyTypedWarning = "旧版配对方式，无法防冒充"
+const legacyTypedWarning = "旧版方式会把当前配对码交给尚未核验身份的对端"
 
 // warnRow is a line of warning on its own.
 func warnRow(c *ui.Context, text string) {
@@ -97,23 +97,19 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 			warnRow(c, "旧版配对（不安全）：这台 Mac 的身份没有校验过，可能被冒充。建议取消配对，用它显示的新配对码重新配对。")
 		}
 		if !paired {
-			if s.nearby != nil {
-				glassButton(c, iconLink, "核对短码配对", true).Disabled(s.selected.Device != "" || s.prompt.Attempt != "").OnClick(func() {
-					if err := s.nearby.Request(p.Device); err != nil {
-						a.status = err.Error()
-						return
-					}
-					s.selected = p
-				})
-				glassButton(c, nil, "使用完整码或旧版配对", false).OnClick(func() {
-					if s.manualPeer == p.Device {
-						s.manualPeer = ""
-					} else {
-						s.manualPeer = p.Device
-					}
-				})
-				if s.manualPeer != p.Device {
-					return
+			glassButton(c, nil, "旧版配对选项", false).OnClick(func() {
+				s.legacyPeer = ""
+				if s.manualPeer == p.Device {
+					s.manualPeer = ""
+				} else {
+					s.manualPeer = p.Device
+				}
+			})
+			if s.manualPeer == p.Device {
+				warnRow(c, legacyTypedWarning)
+				glassButton(c, nil, "本次使用旧版六位码", false).OnClick(func() { s.legacyPeer = p.Device })
+				if s.legacyPeer == p.Device {
+					warnRow(c, "本次将使用旧版方式")
 				}
 			}
 			group(c, func() {
@@ -127,12 +123,12 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 				ui.Column(c).Gap(10).Padding(12, 14).FillWidth().Children(func() {
 					ui.Column(c).Gap(3).FillWidth().Children(func() {
 						ui.Text(c, "粘贴或输入配对码")
-						ui.Text(c, "在「"+p.Name+"」的「设置 → 局域网共享」复制配对码。支持通用剪贴板时，在这里点「粘贴」，再点「配对」。").
+						ui.Text(c, "在「"+p.Name+"」的「设置 → 局域网共享」查看六位数字，在这里输入后点「配对」。").
 							FontSize(11).TextColor(t.TextMuted).MaxLines(2)
 					})
 					ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
 						in := ui.TextInput(c, code).Grow(1).MinWidth(0).Radius(999).Font(codeFont).Label("配对码").
-							Placeholder("粘贴或输入完整配对码").
+							Placeholder("输入对方的六位配对码").
 							OnPaste(func(text string) bool {
 								if text == "" {
 									return false
@@ -324,8 +320,11 @@ func (a *application) shareSettings(c *ui.Context) {
 				if copied {
 					c.After(s.copiedUntil.Sub(c.Now()))
 				}
-				groupRow(c, "配对码", "推荐在另一台 Mac 的「附近的 Mac」点「核对短码配对」，然后在两台 Mac 上确认。旧版可用这里的完整码，用过一次或连续输错 5 次后失效。", func() {
-					if code != "" {
+				groupRow(c, "配对码", "在另一台 Mac 的「附近的 Mac」输入这六位数字。使用一次或连续输错五次后失效。", func() {
+					if digits := s.server.Code(); len(digits) == 6 {
+						ui.Text(c, digits[:3]+" "+digits[3:]).Font(codeFont).FontSize(20).Bold()
+					}
+					if code != "" && s.showManualCode {
 						copyLabel, copyIcon := "复制", iconCopy
 						if copied {
 							copyLabel, copyIcon = "已复制", iconCheck
@@ -388,7 +387,7 @@ func (a *application) shareSettings(c *ui.Context) {
 				})
 				if expanded {
 					ui.Divider(c)
-					groupRow(c, "允许旧版 Loopwall 配对（不安全）", "0.1.x 的 Loopwall 只会输入 6 位数字，无法核对对方的身份。只在要和旧版配对时临时打开，配对后关掉。", func() {
+					groupRow(c, "允许旧版 Loopwall 配对（不安全）", "旧版方式会把当前配对码交给尚未核验身份的对端。只在与旧版配对时打开。", func() {
 						if glassSwitch(c, &a.prefs.ShareLegacy, "允许旧版 Loopwall 配对", false) {
 							a.setLegacyPairing(a.prefs.ShareLegacy)
 						}

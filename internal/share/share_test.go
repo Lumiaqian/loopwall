@@ -164,11 +164,8 @@ func TestChangedCertificate(t *testing.T) {
 	if err := client.Pair(ctx, peer, s.PairingCode()); err != nil {
 		t.Fatal(err)
 	}
-	p, _ := client.store.Paired(peer.Device)
-	p.Fingerprint = "another"
-	if err := client.store.Pair(peer.Device, p); err != nil {
-		t.Fatal(err)
-	}
+	_, _, replacement := serve(t, root)
+	peer.Addr = replacement.Addr
 	if _, err := client.Library(ctx, peer); !errors.Is(err, ErrChangedCertificate) {
 		t.Fatalf("another certificate: %v, want ErrChangedCertificate", err)
 	}
@@ -227,7 +224,7 @@ func TestPairingIsMutual(t *testing.T) {
 	}
 
 	// B types A's code: B pulls from A, and A from B.
-	if err := clientB.Pair(ctx, peerA, serverA.PairingCode()); err != nil {
+	if err := clientB.Pair(ctx, peerA, serverA.Code()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := clientB.Library(ctx, peerA); err != nil {
