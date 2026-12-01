@@ -120,14 +120,13 @@ func TestDesignTokensMatchCode(t *testing.T) {
 		value("clarity-sidebar-"+name, fmt.Sprintf("%g", l.pane.Clarity))
 	}
 	value("blur-content-max", fmt.Sprintf("%gpx", lookFor("max").contentBlur))
-	color("media-dim", "light", mediaGlass.Tint)
+	color("media-solid", "light", solidMedia)
 	value("titlebar-height", fmt.Sprintf("%dpx", titleBarHeight))
 	value("header-height", fmt.Sprintf("%dpx", headerHeight))
 	value("window-radius", fmt.Sprintf("%dpx", windowRadius))
 	value("sidebar-inset", fmt.Sprintf("%dpx", sidebarInset))
+	value("switch-width", fmt.Sprintf("%dpx", switchWidth))
 	value("sidebar-width", fmt.Sprintf("%dpx", sidebarWidth))
-	value("drag-threshold", fmt.Sprintf("%dpx", dragThreshold))
-	value("drag-frame", fmt.Sprintf("%dms", dragFrame.Milliseconds()))
 }
 
 func relativeLuminance(c ui.Color) float64 {

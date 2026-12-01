@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -139,7 +138,7 @@ func (a *application) libraryToolbar(c *ui.Context) {
 					iconButton(c, iconX, "清除搜索").OnClick(func() { a.libraryQuery = "" })
 				}
 			})
-		glassSegmented(c, &a.libraryFilter, "筛选资料库", false, "全部", "轮播中", "未轮播")
+		glassSegmented(c, &a.libraryFilter, "筛选资料库", "全部", "轮播中", "未轮播")
 	})
 }
 
@@ -196,23 +195,23 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry) {
 			if playK > 0.01 {
 				scale := 0.86 + 0.14*playK
 				overlay(ui.Box(c)).PassThrough().Center().Opacity(playK).Scale(scale, scale).Children(func() {
-					current.fillControl(c, ui.Box(c).Size(56, 56).Radius(28).Center(), mediaGlass).TextColor(ui.RGB(255, 255, 255)).Children(func() {
+					mediaSurface(c, ui.Box(c).Size(56, 56).Radius(28).Center()).TextColor(ui.RGB(255, 255, 255)).Children(func() {
 						drawIcon(c, iconPlay, 20, ui.RGB(255, 255, 255))
 					})
 				})
 			}
 			if inPlaylist {
-				glassPill(c, fmt.Sprintf("#%d 轮播", order+1), glass.Glass{Tint: t.Accent}, t.AccentText).Absolute().Top(8).Left(8)
+				playlistBadge(c, fmt.Sprintf("#%d 轮播", order+1)).Absolute().Top(8).Left(8)
 			}
 			if playing := a.playingOn(m.ID); len(playing) > 0 {
-				current.fillControl(c, ui.Row(c).PassThrough().Gap(5).AlignItems(ui.Center).Padding(3, 9).Radius(999), mediaGlass).
+				mediaSurface(c, ui.Row(c).PassThrough().Gap(5).AlignItems(ui.Center).Padding(3, 9).Radius(999)).
 					Absolute().Bottom(8).Left(8).Tooltip("正在播放：" + strings.Join(playing, "、")).
 					Children(func() {
 						ui.Box(c).Size(6, 6).Radius(3).Background(t.Success)
 						ui.Text(c, "播放中").FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
 					})
 			}
-			glassPill(c, clock(m.DurationSeconds), mediaGlass, ui.RGB(255, 255, 255)).Absolute().Bottom(8).Right(8)
+			mediaPill(c, clock(m.DurationSeconds)).Absolute().Bottom(8).Right(8)
 		})
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			if a.selected == m.ID {

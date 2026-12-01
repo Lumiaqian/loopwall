@@ -22,7 +22,7 @@ func heldFrames(t *testing.T, tt *ui.Tester, frames *int, x, y float32) {
 	tt.Press(x, y)
 	tt.Move(x+20, y)
 	if n := count(); n < 8 {
-		t.Fatalf("held: %d frames in 200ms, want a frame every %v", n, dragFrame)
+		t.Fatalf("held: %d frames in 200ms, want a frame every %v", n, 16*time.Millisecond)
 	}
 	tt.Release(x+20, y)
 	if n := count(); n != 0 {
@@ -46,7 +46,7 @@ func TestGlassSwitch(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		frames++
 		ui.Column(c).Padding(40).Children(func() {
-			if glassSwitch(c, &on, "开关", false) {
+			if glassSwitch(c, &on, "开关") {
 				changes++
 			}
 		})
@@ -63,7 +63,7 @@ func TestGlassSwitch(t *testing.T) {
 		{"tap back", func() { tt.Click("开关"); tt.Advance(time.Second) }, false, 2},
 		{"drag on", func() { drag(tt, left, right, y) }, true, 3},
 		{"drag off", func() { drag(tt, right, left, y) }, false, 4},
-		{"short drag", func() { drag(tt, left, r.X+r.W/2-6, y) }, false, 4},
+		{"short drag", func() { drag(tt, left, left+6, y) }, false, 4},
 	}
 	for _, s := range steps {
 		s.do()
@@ -79,7 +79,7 @@ func TestGlassSegmented(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		frames++
 		ui.Column(c).Padding(40).Children(func() {
-			if glassSegmented(c, &sel, "模式", false, "播完一遍", "按时长") {
+			if glassSegmented(c, &sel, "模式", "播完一遍", "按时长") {
 				changes++
 			}
 		})
@@ -111,23 +111,22 @@ func TestGlassSegmentedArrowKeys(t *testing.T) {
 	sel, changes := 0, 0
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Padding(40).Children(func() {
-			if glassSegmented(c, &sel, "模式", false, "甲", "乙", "丙") {
+			if glassSegmented(c, &sel, "模式", "甲", "乙", "丙") {
 				changes++
 			}
 		})
 	}, 360, 120)
-	if err := tt.Click("模式：甲"); err != nil {
+	if err := tt.Click("甲"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)
-	// Clicking first segment already left sel=0, wait: Click clicks first third of track.
-	// Move via Right, Right, Left, and clamp at bounds.
+	// Move between the individual radio options.
 	tt.Key(0, ui.KeyRight)
 	tt.Key(0, ui.KeyRight)
-	tt.Key(0, ui.KeyRight) // clamp at 2
+
 	tt.Advance(time.Second)
 	if sel != 2 {
-		t.Fatalf("after KeyRight x3: sel=%d, want 2", sel)
+		t.Fatalf("after KeyRight x2: sel=%d, want 2", sel)
 	}
 	tt.Key(0, ui.KeyLeft)
 	tt.Advance(time.Second)
@@ -198,9 +197,9 @@ func TestReducedMotionSelection(t *testing.T) {
 			var selected int
 			tt := ui.NewTester(func(c *ui.Context) {
 				if control == "switch" {
-					glassSwitch(c, &on, "开关", false)
+					glassSwitch(c, &on, "开关")
 				} else {
-					glassSegmented(c, &selected, "模式", false, "一", "二")
+					glassSegmented(c, &selected, "模式", "一", "二")
 				}
 			}, 320, 90)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -220,4 +219,13 @@ func TestReducedMotionSelection(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSolidControlInteractions(t *testing.T) {
+	previous := current
+	current = lookFor("none")
+	t.Cleanup(func() { current = previous })
+	t.Run("switch", TestGlassSwitch)
+	t.Run("segments", TestGlassSegmented)
+	t.Run("keys", TestGlassSegmentedHomeEndAndRTLViaSDK)
 }

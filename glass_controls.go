@@ -1,35 +1,13 @@
 package main
 
 import (
-	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
-	"time"
+	"math"
 
 	"github.com/Lumiaqian/mygo-ui-sdk/behaviors"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
-
-// Liquid Glass controls: a switch and a segmented control whose knob or
-// lens swells into clear glass while pressed, dragged or sliding, follows
-// the pointer, and, let go, settles on the nearest place.
-
-// dragThreshold is how far the pointer moves before a press is a drag.
-const dragThreshold = 3
-
-// dragFrame is how often a control pressed asks for a frame: a release
-// that ends a drag is no click and asks for none, so without it the knob
-// or lens would wait, half way, for whatever draws the window next.
-const dragFrame = 16 * time.Millisecond
-
-// lensGlass is the glass of a knob or lens swollen by l, from 0 at rest,
-// tinted white by rest, to 1, clear.
-func lensGlass(rest, l float32) glass.Glass {
-	g := glass.Glass{Tint: ui.RGBA(255, 255, 255, rest*(1-l))}
-	if l > 0.3 {
-		g.Style = glass.Clear
-	}
-	return g
-}
 
 // lensRim is the hairline that lights a lens's edge as it swells.
 func lensRim(l float32) ui.Color { return ui.RGBA(255, 255, 255, 0.45*l) }
@@ -48,132 +26,62 @@ func absf(v float32) float32 {
 	return v
 }
 
-// glassSegmented is a segmented control in the Liquid Glass style: a faint
-// capsule track and a lens of glass over the chosen segment. A press swells
-// the lens into clear glass, which follows the pointer across the segments
-// and, let go, settles on the nearest; a click chooses the segment under
-// it, and Enter or Space the next one. The track is one button, so no
-// segment takes the press from it. It reports whether *selected changed.
-func glassSegmented(c *ui.Context, selected *int, label string, disabled bool, labels ...string) bool {
-	t := c.Theme()
-	const w, h, pad = 96, 30, 3
-	n := len(labels)
-	tint := float32(0.35)
-	if t.Dark {
-		tint = 0.14
+func glassSegmented(c *ui.Context, selected *int, label string, labels ...string) bool {
+	before := *selected
+	if !current.glass && !c.Preferences().ReduceTransparency {
+		solidSegments(c, selected, label, labels)
+	} else if next := tahoe.Segmented(c, label, before, labels); next >= 0 {
+		*selected = next
 	}
-	res := behaviors.SegmentedTrack(c.Key("seg-"+label), selected, behaviors.SegmentedTrackOptions{
-		Label:         label,
-		Labels:        labels,
-		SegmentWidth:  w,
-		Padding:       pad,
-		Disabled:      disabled,
-		DragThreshold: dragThreshold,
-		FrameInterval: dragFrame,
-	})
-	track := res.Track.Padding(pad).Radius(999).Background(t.Text.Alpha(0.06)).
-		Label(label + "：" + labels[*selected])
-	if c.Preferences().HighContrast {
-		track.Border(1, t.Border)
-	}
-	if c.Preferences().ReduceTransparency {
-		track.Background(solidBackground(t))
-	}
-	target := res.Target
-	x := lensPosition(c, track, "lens", target)
-	if res.Dragging {
-		x = target // under the pointer, without lag
-	}
-	var swell float32
-	if res.Dragging || absf(x-target) > 0.5 {
-		swell = 1
-	}
-	l := lensPosition(c, track, "swell", swell)
-	if !current.glass || c.Preferences().ReduceMotion || c.Preferences().ReduceTransparency {
-		l = 0 // a solid lens does not swell
-	}
-	track.Children(func() {
-		lw, lh := w+l*12, h+l*10
-		lensLeft, lensTop := pad+x+(w-lw)/2, pad+(h-lh)/2
-		ui.Box(c).Size(float32(n*w), h)
-		// Three layers, ordered by ZIndex: the labels as they are, the lens
-		// frosting them, and over it, clipped to it, the labels magnified
-		// about its middle by up to a fifth as it swells, as through a lens.
-		for i, lb := range labels {
-			ui.Box(c).Absolute().Top(pad).Left(pad+float32(i*w)).Size(w, h).Center().ZIndex(0).Children(func() {
-				ui.Text(c, lb).FontWeight(600).TextColor(t.TextMuted)
-			})
-		}
-		lens := ui.Box(c).Absolute().Top(lensTop).Left(lensLeft).Size(lw, lh).Radius(999).ZIndex(1)
-		g := lensGlass(tint, l)
-		g.Style = glass.Regular // frosted, so the labels under it don't show twice
-		current.fillControl(c, lens, g).InsetShadow(0, 0, 0, 1, lensRim(l))
-		mag := 1 + 0.22*l
-		middle := pad + x + w/2
-		ui.Box(c).Absolute().Top(lensTop).Left(lensLeft).Size(lw, lh).Radius(999).Clip().PassThrough().ZIndex(2).Children(func() {
-			for i, lb := range labels {
-				at := middle + (pad+float32(i*w)+w/2-middle)*mag
-				bw, bh := w*mag, h*mag
-				ui.Box(c).Absolute().Left(at-bw/2-lensLeft).Top(pad+h/2-bh/2-lensTop).Size(bw, bh).Center().Children(func() {
-					ui.Text(c, lb).FontSize(t.FontSize * mag).FontWeight(600).TextColor(t.Text)
-				})
-			}
-		})
-	})
-	return res.Changed
+	return *selected != before
 }
 
-// glassSwitch is a switch in the Liquid Glass style: a capsule, the accent
-// when on, and a white knob that, while pressed, dragged or sliding, swells
-// into a clear lens of glass larger than the track, bending the color under
-// it, then settles back. The knob follows the pointer; let go, it snaps to
-// the nearer side. It reports whether *on changed.
-func glassSwitch(c *ui.Context, on *bool, label string, disabled bool) bool {
+// The SDK has no app-scoped opaque preference. Use the same radio and drag
+// behaviors on solid surfaces for the local no-glass look.
+func solidSegments(c *ui.Context, selected *int, label string, labels []string) {
+	size := tahoe.TextSize(c, 11.5)
+	var widest float32
+	for _, name := range labels {
+		w, _ := c.MeasureText(0, ui.Span{Text: name, Size: size * 1.08, Weight: 600})
+		widest = max(widest, w)
+	}
+	width := float32(math.Ceil(float64(widest + tahoe.TextSize(c, 22))))
 	t := c.Theme()
-	const w, h, knobW, knobH, lensW, lensH, pad = 50, 28, 30, 22, 42, 34, 3
-	const lo, hi = float32(pad), float32(w - knobW - pad)
-	res := behaviors.SwitchTrack(c, on, behaviors.SwitchTrackOptions{
-		Label:         label,
-		Min:           lo,
-		Max:           hi,
-		Disabled:      disabled,
-		DragThreshold: dragThreshold,
-		FrameInterval: dragFrame,
-	})
-	sw := res.Switch.Size(w, h).Radius(999)
-	if c.Preferences().HighContrast {
-		sw.Border(1, t.Border)
-	}
-	target := res.Target
-	x := lensPosition(c, sw, "knob", target)
-	if res.Active {
-		x = target // under the pointer, without lag
-	}
-	// The track's color follows the knob, so the lens has it to bend.
-	off := t.Text.Alpha(0.12)
-	if c.Preferences().ReduceTransparency {
-		off = pick(t, ui.RGB(130, 130, 135), ui.RGB(96, 96, 100))
-	}
-	sw.Background(off.MixOklab(t.Accent, lensPosition(c, sw, "on", res.Progress)))
-	var swell float32
-	if res.Active || sw.Pressed() || absf(x-target) > 0.5 {
-		swell = 1
-	}
-	l := lensPosition(c, sw, "lens", swell)
-	if !current.glass || c.Preferences().ReduceMotion || c.Preferences().ReduceTransparency {
-		l = 0 // a solid knob does not swell
-	}
-	kw, kh := knobW+l*(lensW-knobW), knobH+l*(lensH-knobH)
-	sw.Children(func() {
-		knob := ui.Box(c).Absolute().Top((h-kh)/2).Left(x+(knobW-kw)/2).Size(kw, kh).Radius(999).PassThrough()
-		if current.glass && !c.Preferences().ReduceTransparency {
-			knob.Material(lensGlass(0.85, l)).InsetShadow(0, 0, 0, 1, lensRim(l))
-		} else {
-			knob.Background(ui.RGB(255, 255, 255)) // a switch's knob is white in either theme
+	parts := behaviors.SegmentedGroup(c.Key(label), selected, behaviors.SegmentedGroupOptions{Label: label, Labels: labels})
+	parts.Track.Padding(3).Radius(999).Background(solidBackground(t)).Border(1, t.Border).Children(func() {
+		for i, name := range labels {
+			item := parts.Segment(i).Size(width, tahoe.TextSize(c, 24)).Shrink(0).Center().Radius(999)
+			dir := float32(1)
+			if c.Direction() == ui.RightToLeft {
+				dir = -1
+			}
+			drag := behaviors.TrackDrag(c, item, "solid-drag", 0, false, behaviors.TrackDragOptions{Min: -float32(len(labels)) * width, Max: float32(len(labels)) * width})
+			if drag.Released && drag.WasDrag {
+				*selected = min(len(labels)-1, max(0, i+int(math.Round(float64(dir*drag.Pos/width)))))
+			}
+			if i == *selected {
+				item.Background(solidRaised(t)).Border(1, t.Border)
+			}
+			item.Children(func() { ui.Text(c, name).FontSize(size).FontWeight(600).NoWrap() })
 		}
-		knob.Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.18*(1-l)))
 	})
-	return res.Changed
+}
+
+const switchWidth = 48
+
+func glassSwitch(c *ui.Context, on *bool, label string) bool {
+	if current.glass || c.Preferences().ReduceTransparency {
+		return tahoe.Switch(c, label, on, label)
+	}
+	t := c.Theme()
+	track := behaviors.SwitchTrack(c.Key(label), on, behaviors.SwitchTrackOptions{Label: label, Max: 18})
+	track.Switch.AlignItems(ui.Center).Gap(12).Children(func() {
+		ui.Text(c, label).FontSize(tahoe.TextSize(c, 12.5)).Grow(1)
+		ui.Box(c).Size(switchWidth, 26).Radius(13).Background(solidPane(t).Mix(t.Text, 0.32).MixOklab(t.Accent, track.Progress)).Border(1, t.Border).Children(func() {
+			ui.Box(c).Absolute().Top(3).Left(3+track.Target).Size(24, 20).Radius(999).Background(ui.RGB(255, 255, 255)).PassThrough()
+		})
+	})
+	return track.Changed
 }
 
 // navItem is a page of the sidebar's navigation.

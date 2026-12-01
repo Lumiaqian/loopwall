@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
@@ -123,9 +124,17 @@ func (l *look) edgeTone(t *ui.Theme) ui.Color {
 	return pick(t, ui.RGBA(255, 255, 255, min(1, 1.6*l.tone)), ui.RGBA(0, 0, 0, min(1, 1.3*l.dark)))
 }
 
-// mediaGlass is the glass of a control over a thumbnail: clear, as Apple
-// sets glass over photos and video, dimmed so white text on it reads.
-var mediaGlass = glass.Glass{Style: glass.Clear, Tint: ui.RGBA(0, 0, 0, 0.28)}
+var solidMedia = ui.RGB(32, 32, 36)
+
+func mediaSurface(c *ui.Context, e ui.Element) ui.Element {
+	if current.glass || c.Preferences().ReduceTransparency {
+		return tahoe.MediaGlass(c, e)
+	}
+	if c.Preferences().HighContrast {
+		e.Border(1, ui.RGB(255, 255, 255))
+	}
+	return e.Background(solidMedia).TextColor(ui.RGB(255, 255, 255))
+}
 
 // fillControl fills a control with g, or without glass, with its tint or a
 // raised surface.
@@ -136,11 +145,7 @@ func (l *look) fillControl(c *ui.Context, e ui.Element, g glass.Glass) ui.Elemen
 	if c.Preferences().ReduceTransparency {
 		bg := solidRaised(c.Theme())
 		if g.Tint.A > 0 && !isWhite(g.Tint) {
-			if g.Tint == mediaGlass.Tint {
-				bg = ui.RGB(32, 32, 32)
-			} else {
-				bg = bg.MixOklab(g.Tint.Alpha(1), float32(g.Tint.A)/255)
-			}
+			bg = bg.MixOklab(g.Tint.Alpha(1), float32(g.Tint.A)/255)
 		}
 		return e.Background(bg)
 	}
