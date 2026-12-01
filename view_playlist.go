@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"math"
 	"slices"
 	"strconv"
@@ -45,8 +46,8 @@ func (a *application) playlistView(c *ui.Context) {
 					for _, e := range a.runtime.Errors {
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 12).Radius(8).FillWidth().
 							Background(t.Warning.Alpha(0.12)).TextColor(t.Warning).Children(func() {
-							ui.Icon(c, iconAlert)
-							ui.Text(c, e).FontSize(12).Grow(1)
+							drawIcon(c, iconAlert, t.FontSize, t.Warning)
+							ui.Text(c, e).FontSize(tahoe.TextSize(c, 12)).Grow(1)
 						})
 					}
 				}
@@ -92,7 +93,7 @@ func (a *application) playlistView(c *ui.Context) {
 									a.applyInterval()
 								})
 								b.Children(func() {
-									ui.Text(c, preset.label).FontSize(12).FontWeight(600).SingleLine()
+									ui.Text(c, preset.label).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
 								})
 							}
 						})
@@ -116,7 +117,7 @@ func (a *application) playlistView(c *ui.Context) {
 					group(c, func() {
 						ui.Column(c).Padding(22).Gap(8).Center().FillWidth().Children(func() {
 							ui.Text(c, "列表为空").FontWeight(600)
-							ui.Text(c, "壁纸会保留末帧，前往资料库选择视频加入轮播。").FontSize(12).TextColor(t.TextMuted)
+							ui.Text(c, "壁纸会保留末帧，前往资料库选择视频加入轮播。").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 							ui.Row(c).Gap(8).Center().Margin(4, 0, 0, 0).Children(func() {
 								if len(a.config.Media) > 0 {
 									glassButton(c, iconPlus, "全部加入轮播", false).OnClick(a.addAllToPlaylist)
@@ -265,12 +266,12 @@ func (a *application) orderRow(c *ui.Context, i, n int, m catalog.MediaEntry) {
 				line.Bottom(0)
 			}
 		}
-		ui.Icon(c, iconGrip).FontSize(14).TextColor(t.TextMuted).Cursor(ui.CursorGrab)
-		ui.Text(c, fmt.Sprintf("%02d", i+1)).FontSize(12).FontWeight(600).TextColor(t.TextMuted).Width(20)
+		drawIcon(c, iconGrip, 14, t.TextMuted).Cursor(ui.CursorGrab)
+		ui.Text(c, fmt.Sprintf("%02d", i+1)).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).TextColor(t.TextMuted).Width(20)
 		thumbBox(c, a.thumb(m.ID), 64, 36, 5)
 		ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, m.Name).FontWeight(600).SingleLine()
-			ui.Text(c, fmt.Sprintf("%s · %s", clock(m.DurationSeconds), resolution(m.Width, m.Height))).FontSize(11).TextColor(t.TextMuted)
+			ui.Text(c, fmt.Sprintf("%s · %s", clock(m.DurationSeconds), resolution(m.Width, m.Height))).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 		})
 		controls := ui.Row(c).Gap(2).Opacity(0.55)
 		if hovered {
@@ -309,7 +310,7 @@ func (a *application) displayCard(c *ui.Context, key, name string, builtIn bool)
 		}
 		ui.Column(c).Gap(5).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconMonitor).TextColor(t.TextMuted)
+				drawIcon(c, iconMonitor, c.Theme().FontSize, t.TextMuted)
 				ui.Text(c, name).FontWeight(600).SingleLine().Shrink(1)
 				if builtIn {
 					ui.Badge(c, "内建")
@@ -317,16 +318,16 @@ func (a *application) displayCard(c *ui.Context, key, name string, builtIn bool)
 			})
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Box(c).Size(7, 7).Radius(4).Shrink(0).Background(s.color(t))
-				ui.Text(c, s.title()).FontSize(12).SingleLine().Shrink(1)
+				ui.Text(c, s.title()).FontSize(tahoe.TextSize(c, 12)).SingleLine().Shrink(1)
 			})
 			if s.ok && s.held {
-				ui.Text(c, "省电模式：已暂停，停在当前画面").FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, "省电模式：已暂停，停在当前画面").FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			}
 			if s.ok && s.media.DurationSeconds > 0 {
 				ui.Progress(c, math.Min(1, s.position/s.media.DurationSeconds)).Label("播放进度")
-				ui.Text(c, fmt.Sprintf("%s / %s", clock(s.position), clock(s.media.DurationSeconds))).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, fmt.Sprintf("%s / %s", clock(s.position), clock(s.media.DurationSeconds))).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			} else {
-				ui.Text(c, s.detail()).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, s.detail()).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			}
 			a.pinButton(c, key)
 		})
@@ -418,10 +419,10 @@ func (a *application) repairBanner(c *ui.Context) {
 	t := c.Theme()
 	current.fillContent(c, ui.Box(c).Radius(14).Clip().FillWidth()).Border(1, t.Warning.Alpha(0.35)).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(12, 14).FillWidth().Background(t.Warning.Alpha(0.14)).Children(func() {
-			ui.Icon(c, iconAlert).FontSize(18).TextColor(t.Warning)
+			drawIcon(c, iconAlert, 18, t.Warning)
 			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, "壁纸好像停了").FontWeight(600)
-				ui.Text(c, "系统墙纸服务没有响应。修复会重建它，所有显示器的墙纸会闪一下；锁屏时出现属于正常，没在用本壁纸也可以忽略。").FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, "系统墙纸服务没有响应。修复会重建它，所有显示器的墙纸会闪一下；锁屏时出现属于正常，没在用本壁纸也可以忽略。").FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			})
 			glassButton(c, nil, "修复壁纸", true).OnClick(func() { a.startWallpaperRepair() })
 		})

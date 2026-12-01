@@ -1,6 +1,9 @@
 package main
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
+	"github.com/egoist/mygo/ui"
+)
 
 // icon builds a Lucide-style stroke icon that takes the text color.
 func icon(shapes string) *ui.SVG {
@@ -39,3 +42,40 @@ var (
 	iconGrip      = icon(`<circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/>`)
 	iconSearch    = icon(`<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>`)
 )
+
+var symbolNames = map[*ui.SVG]string{
+	iconLibrary:   "square.grid.2x2",
+	iconPlaylist:  "play.rectangle.on.rectangle",
+	iconSettings:  "gearshape",
+	iconMonitor:   "display",
+	iconPlus:      "plus",
+	iconCheck:     "checkmark",
+	iconPlay:      "play.fill",
+	iconPause:     "pause.fill",
+	iconPrev:      "backward.end.fill",
+	iconNext:      "forward.end.fill",
+	iconMore:      "ellipsis",
+	iconUp:        "chevron.up",
+	iconDown:      "chevron.down",
+	iconRight:     "chevron.right",
+	iconX:         "xmark",
+	iconImport:    "square.and.arrow.down",
+	iconFolder:    "folder",
+	iconExternal:  "arrow.up.right.square",
+	iconFilm:      "film",
+	iconPalette:   "paintpalette",
+	iconRepeat:    "repeat",
+	iconList:      "list.bullet",
+	iconDrop:      "drop",
+	iconNearby:    "wifi",
+	iconLink:      "link",
+	iconAlert:     "exclamationmark.triangle",
+	iconCopy:      "square.on.square",
+	iconClipboard: "list.clipboard",
+	iconGrip:      "line.3.horizontal",
+	iconSearch:    "magnifyingglass",
+}
+
+func drawIcon(c *ui.Context, svg *ui.SVG, size float32, color ui.Color) ui.Element {
+	return tahoe.Icon(c, symbolNames[svg], svg, size, color)
+}

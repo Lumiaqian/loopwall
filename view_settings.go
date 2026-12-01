@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"slices"
 	"strings"
 
@@ -86,7 +87,7 @@ func (a *application) settingsView(c *ui.Context) {
 					})
 				})
 			})
-			current.onBackdrop(c, ui.Text(c, strings.TrimSpace("Loopwall "+mygo.App.Version())+" · 基于 Phosphene v1.11.4 · MyGO v0.10.0 · MIT License").FontSize(11), true)
+			current.onBackdrop(c, ui.Text(c, strings.TrimSpace("Loopwall "+mygo.App.Version())+" · 基于 Phosphene v1.11.4 · MyGO v0.10.0 · MIT License").FontSize(tahoe.TextSize(c, 11)), true)
 		})
 	})
 }
@@ -138,10 +139,10 @@ func (a *application) lookCard(c *ui.Context, l *look) {
 				name := ui.Text(c, l.label).FontWeight(600)
 				if chosen {
 					name.TextColor(t.Accent)
-					ui.Icon(c, iconCheck).FontSize(13).TextColor(t.Accent)
+					drawIcon(c, iconCheck, 13, t.Accent)
 				}
 			})
-			ui.Text(c, l.about).FontSize(11).TextColor(t.TextMuted).MaxLines(2)
+			ui.Text(c, l.about).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted).MaxLines(2)
 		})
 	})
 	if card.Clicked() && !chosen {

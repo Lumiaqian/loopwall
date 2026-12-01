@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,6 +17,8 @@ const (
 	titleBarHeight = 52
 	headerHeight   = 72
 	sidebarWidth   = 220
+	windowRadius   = 26
+	sidebarInset   = 8
 	sectionLibrary = "library"
 	sectionPlay    = "playlist"
 	sectionSetting = "settings"
@@ -46,7 +49,9 @@ func (a *application) view(c *ui.Context) {
 	// Everything sits on glass: control faces, hovers, selections and lines
 	// are tints of the text color, so what is under them shows through.
 	t.Surface, t.SurfaceHover, t.SurfacePressed = t.Text.Alpha(0.06), t.Text.Alpha(0.08), t.Text.Alpha(0.12)
-	t.Border = t.Text.Alpha(0.12)
+	if !c.Preferences().HighContrast {
+		t.Border = t.Text.Alpha(0.12)
+	}
 	c.SetTheme(&t)
 	if a.status != "" {
 		c.Toast(a.status)
@@ -66,7 +71,7 @@ func (a *application) view(c *ui.Context) {
 		a.backdrop(c, current, 1)
 		overlay(ui.Row(c)).AlignItems(ui.Stretch).Children(func() {
 			// The sidebar floats as a pane of Liquid Glass over the backdrop.
-			current.fillPane(c, ui.Column(c).Width(sidebarWidth).Shrink(0).Margin(8, 0, 8, 8).Radius(18)).
+			current.fillPane(c, ui.Column(c).Width(sidebarWidth).Shrink(0).Margin(sidebarInset, 0, sidebarInset, sidebarInset).Radius(tahoe.ConcentricRadius(tahoe.WindowRadius(a.window, windowRadius), sidebarInset, 4))).
 				Children(func() { a.sidebar(c) })
 			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
 				switch a.section {
@@ -97,9 +102,9 @@ func dropHint(c *ui.Context, k float32) {
 	overlay(ui.Box(c)).PassThrough().Background(ui.RGBA(0, 0, 0, 0.22*k)).Center().Children(func() {
 		pane := ui.Column(c).Gap(10).Padding(28, 40).Radius(28).AlignItems(ui.Center).Opacity(k).Scale(0.94+0.06*k, 0.94+0.06*k)
 		current.fillControl(c, pane, glass.Glass{}).InsetShadow(0, 0, 0, 2, t.Accent.Alpha(0.6)).Children(func() {
-			ui.Icon(c, iconImport).FontSize(34).TextColor(t.Accent)
-			ui.Text(c, "松开以导入到资料库").FontSize(17).Bold()
-			ui.Text(c, "支持 MP4、MOV、M4V；文件夹会导入其中的全部视频").FontSize(12).TextColor(t.TextMuted)
+			drawIcon(c, iconImport, 34, t.Accent)
+			ui.Text(c, "松开以导入到资料库").FontSize(tahoe.TextSize(c, 17)).Bold()
+			ui.Text(c, "支持 MP4、MOV、M4V；文件夹会导入其中的全部视频").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 		})
 	})
 }
@@ -126,7 +131,7 @@ func glassToasts(c *ui.Context) {
 // for a preview. Without glass it is the plain background.
 func (a *application) backdrop(c *ui.Context, l *look, scale float32) {
 	t := c.Theme()
-	if !l.glass {
+	if !l.glass || c.Preferences().ReduceTransparency {
 		overlay(ui.Box(c)).Background(solidBackground(t))
 		return
 	}
@@ -161,8 +166,8 @@ func (a *application) sidebar(c *ui.Context) {
 	t := c.Theme()
 	ui.Box(c).Height(titleBarHeight).Shrink(0).DragWindow()
 	ui.Column(c).Padding(0, 16, 14, 18).Gap(2).Children(func() {
-		ui.Text(c, "Loopwall").FontSize(17).Bold()
-		ui.Text(c, "本地视频壁纸").FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, "Loopwall").FontSize(tahoe.TextSize(c, 17)).Bold()
+		ui.Text(c, "本地视频壁纸").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 	})
 	ui.Column(c).Grow(1).Children(func() {
 		setBadge, setAccent := "", false
@@ -178,9 +183,9 @@ func (a *application) sidebar(c *ui.Context) {
 	})
 	// Live state of each display, always in view.
 	ui.Column(c).Padding(12, 14, 16, 14).Gap(10).Children(func() {
-		ui.Text(c, "正在播放").FontSize(11).Bold().TextColor(t.TextMuted)
+		ui.Text(c, "正在播放").FontSize(tahoe.TextSize(c, 11)).Bold().TextColor(t.TextMuted)
 		if len(a.displays) == 0 {
-			ui.Text(c, "未检测到显示器").FontSize(12).TextColor(t.TextMuted)
+			ui.Text(c, "未检测到显示器").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 		}
 		if a.wallpaperStalled(time.Now()) {
 			repair := ui.ButtonBase(c.Key("side-repair")).FillWidth().Padding(8, 10).Radius(10).Gap(8).AlignItems(ui.Center).
@@ -195,8 +200,8 @@ func (a *application) sidebar(c *ui.Context) {
 			}
 			repair.OnClick(func() { a.startWallpaperRepair() })
 			repair.Children(func() {
-				ui.Icon(c, iconAlert).FontSize(15)
-				ui.Text(c, "修复壁纸").FontSize(12).FontWeight(600).SingleLine()
+				drawIcon(c, iconAlert, 15, c.Theme().Text)
+				ui.Text(c, "修复壁纸").FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
 			})
 		}
 		for _, d := range a.displays {
@@ -213,8 +218,8 @@ func (a *application) sidebar(c *ui.Context) {
 			row.Children(func() {
 				ui.Box(c).Size(7, 7).Radius(4).Shrink(0).Background(s.color(t))
 				ui.Column(c).Gap(1).MinWidth(0).Grow(1).Children(func() {
-					ui.Text(c, d.Name).FontSize(12).FontWeight(600).SingleLine()
-					ui.Text(c, s.short()).FontSize(11).TextColor(t.TextMuted).SingleLine()
+					ui.Text(c, d.Name).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
+					ui.Text(c, s.short()).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted).SingleLine()
 				})
 			})
 		}
@@ -226,20 +231,21 @@ func (a *application) sidebar(c *ui.Context) {
 // title and glass buttons stay on it.
 func pageFrame(c *ui.Context, title, subtitle string, actions func(), body func(top float32)) {
 	bar := c.TitleBar()
+	height := max(float32(headerHeight), tahoe.TextSize(c, headerHeight))
 	ui.Box(c).Fill().Children(func() {
-		body(headerHeight)
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(headerHeight).PassThrough().
+		body(height)
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough().
 			Material(glass.Blur{Radius: 16, Mask: &ui.LinearGradient{From: ui.RGB(0, 0, 0), To: ui.Transparent, Angle: 180, Start: 0.55, End: 1}})
 		// The backdrop's tone over it, so what scrolls under the title fades
 		// out rather than shows through it, as a scroll edge does.
 		edge := current.edgeTone(c.Theme())
-		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(headerHeight).PassThrough().Gradient(edge, edge.Alpha(0), 180)
-		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(headerHeight).AlignItems(ui.Center).Gap(10).
+		ui.Box(c).Absolute().Top(0).Left(0).Right(0).Height(height).PassThrough().Gradient(edge, edge.Alpha(0), 180)
+		ui.Row(c).Absolute().Top(0).Left(0).Right(0).Height(height).AlignItems(ui.Center).Gap(10).
 			Padding(0, bar.Right+20, 0, 24).DragWindow().Children(func() {
 			ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
-				current.onBackdrop(c, ui.Text(c, title).FontSize(20).Bold().SingleLine(), false)
+				current.onBackdrop(c, ui.Text(c, title).FontSize(tahoe.TextSize(c, 20)).Bold().SingleLine(), false)
 				if subtitle != "" {
-					current.onBackdrop(c, ui.Text(c, subtitle).FontSize(12).SingleLine(), true)
+					current.onBackdrop(c, ui.Text(c, subtitle).FontSize(tahoe.TextSize(c, 12)).SingleLine(), true)
 				}
 			})
 			if actions != nil {

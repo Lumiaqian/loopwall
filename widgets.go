@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
@@ -14,8 +15,8 @@ func overlay(e ui.Element) ui.Element { return e.Absolute().Top(0).Left(0).Right
 // backdrop.
 func sectionTitle(c *ui.Context, svg *ui.SVG, s string) {
 	current.onBackdrop(c, ui.Row(c).Gap(6).AlignItems(ui.Center), true).Children(func() {
-		ui.Icon(c, svg).FontSize(14)
-		ui.Text(c, s).FontSize(13).Bold()
+		drawIcon(c, svg, 14, c.Theme().Text)
+		ui.Text(c, s).FontSize(tahoe.TextSize(c, 13)).Bold()
 	})
 }
 
@@ -31,7 +32,7 @@ func groupRow(c *ui.Context, title, detail string, control func()) {
 		ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, title)
 			if detail != "" {
-				ui.Text(c, detail).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, detail).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			}
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(control)
@@ -55,7 +56,7 @@ func glassButtonKey(c *ui.Context, key string, svg *ui.SVG, label string, promin
 	b := current.fillControl(c, ui.ButtonBase(c.Key(key)).Padding(8, 16).Gap(6).Radius(999), g).TextColor(fg).Label(label)
 	b.Children(func() {
 		if svg != nil {
-			ui.Icon(c, svg)
+			drawIcon(c, svg, c.Theme().FontSize, fg)
 		}
 		ui.Text(c, label).FontWeight(600).SingleLine()
 	})
@@ -65,7 +66,7 @@ func glassButtonKey(c *ui.Context, key string, svg *ui.SVG, label string, promin
 // glassPill is a small label on glass, laid over a thumbnail.
 func glassPill(c *ui.Context, text string, g glass.Glass, fg ui.Color) ui.Element {
 	return current.fillControl(c, ui.Box(c).PassThrough().Padding(3, 9).Radius(999), g).Children(func() {
-		ui.Text(c, text).FontSize(11).FontWeight(600).TextColor(fg)
+		ui.Text(c, text).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(fg)
 	})
 }
 
@@ -78,7 +79,7 @@ func iconButton(c *ui.Context, svg *ui.SVG, label string) ui.Element {
 	case b.Hovered():
 		b.Background(t.SurfaceHover).TextColor(t.Text)
 	}
-	b.Children(func() { ui.Icon(c, svg).FontSize(15) })
+	b.Children(func() { drawIcon(c, svg, 15, c.Theme().Text) })
 	return b
 }
 
@@ -88,7 +89,7 @@ func thumbBox(c *ui.Context, bm *ui.Bitmap, w, h, r float32) ui.Element {
 		if bm != nil {
 			ui.Image(c, bm).Size(w, h).Fit(ui.Cover)
 		} else {
-			ui.Icon(c, iconFilm)
+			drawIcon(c, iconFilm, c.Theme().FontSize, c.Theme().TextMuted)
 		}
 	})
 }
@@ -97,10 +98,10 @@ func emptyState(c *ui.Context, svg *ui.SVG, title, detail string, action ...func
 	t := c.Theme()
 	ui.Column(c).Grow(1).FillWidth().Center().Gap(10).Padding(40).Children(func() {
 		ui.Box(c).Size(64, 64).Radius(18).Center().Background(t.Accent.Alpha(0.12)).TextColor(t.Accent).Children(func() {
-			ui.Icon(c, svg).FontSize(28)
+			drawIcon(c, svg, 28, t.Accent)
 		})
-		ui.Text(c, title).FontSize(16).Bold()
-		ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, title).FontSize(tahoe.TextSize(c, 16)).Bold()
+		ui.Text(c, detail).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 		if len(action) > 0 && action[0] != nil {
 			ui.Box(c).Margin(6, 0, 0, 0).Children(action[0])
 		}
