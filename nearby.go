@@ -230,13 +230,13 @@ func (a *application) remoteCard(c *ui.Context, p share.Peer, it share.Item) {
 			} else {
 				ui.Box(c).Fill().Center().TextColor(t.TextMuted).Children(func() { drawIcon(c, iconFilm, 28, c.Theme().TextMuted) })
 			}
-			glassPill(c, clock(it.DurationSeconds), mediaGlass, ui.RGB(255, 255, 255)).Absolute().Bottom(8).Right(8)
+			mediaPill(c, clock(it.DurationSeconds)).Absolute().Bottom(8).Right(8)
 			if pl != nil && pl.err == "" {
 				var f float64
 				if pl.total > 0 {
 					f = float64(pl.done) / float64(pl.total)
 				}
-				glassPill(c, fmt.Sprintf("%.0f%%", f*100), mediaGlass, ui.RGB(255, 255, 255)).Absolute().Bottom(8).Left(8)
+				mediaPill(c, fmt.Sprintf("%.0f%%", f*100)).Absolute().Bottom(8).Left(8)
 				ui.Progress(c, f).Absolute().Left(0).Right(0).Bottom(0).Label("下载进度")
 			}
 		})

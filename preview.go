@@ -263,7 +263,7 @@ func (s *previewSession) view(c *ui.Context) {
 			s.statusCard(c, "视频加载超时", "文件可能损坏或编码不受支持", true)
 		case !ready || buffering:
 			overlay(ui.Box(c)).PassThrough().Center().Children(func() {
-				current.fillControl(c, ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 16).Radius(999), mediaGlass).
+				mediaSurface(c, ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 16).Radius(999)).
 					Children(func() {
 						ui.Spinner(c).TextColor(ui.RGB(255, 255, 255)).Label("正在加载视频")
 						ui.Text(c, "正在加载视频…").FontSize(tahoe.TextSize(c, 12)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
@@ -278,7 +278,7 @@ func (s *previewSession) view(c *ui.Context) {
 func (s *previewSession) statusCard(c *ui.Context, title, detail string, canRetry bool) {
 	white := ui.RGB(255, 255, 255)
 	overlay(ui.Box(c)).Center().Children(func() {
-		current.fillControl(c, ui.Column(c).Gap(10).Padding(20, 24).Radius(16).MaxWidth(360).AlignItems(ui.Center), mediaGlass).
+		mediaSurface(c, ui.Column(c).Gap(10).Padding(20, 24).Radius(16).MaxWidth(360).AlignItems(ui.Center)).
 			Children(func() {
 				drawIcon(c, iconAlert, 26, white)
 				ui.Text(c, title).FontSize(tahoe.TextSize(c, 15)).Bold().TextColor(white)
@@ -327,7 +327,7 @@ func (s *previewSession) controlBar(c *ui.Context, hud float32, ready, playing b
 	}
 
 	ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Padding(0, 16, 16, 16).Opacity(hud).Children(func() {
-		bar := current.fillControl(c, ui.Column(c).Gap(8).Padding(12, 16).Radius(16).FillWidth(), mediaGlass)
+		bar := mediaSurface(c, ui.Column(c).Gap(8).Padding(12, 16).Radius(16).FillWidth())
 		bar.Children(func() {
 			sliderMax := totalSec
 			if sliderMax <= 0 {

@@ -63,10 +63,18 @@ func glassButtonKey(c *ui.Context, key string, svg *ui.SVG, label string, promin
 	return b
 }
 
-// glassPill is a small label on glass, laid over a thumbnail.
-func glassPill(c *ui.Context, text string, g glass.Glass, fg ui.Color) ui.Element {
-	return current.fillControl(c, ui.Box(c).PassThrough().Padding(3, 9).Radius(999), g).Children(func() {
-		ui.Text(c, text).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(fg)
+func mediaPill(c *ui.Context, label string) ui.Element {
+	if current.glass || c.Preferences().ReduceTransparency {
+		return tahoe.MediaPill(c, label).PassThrough()
+	}
+	return mediaSurface(c, ui.Row(c).PassThrough().Radius(999).Padding(3, 9)).Children(func() { ui.Text(c, label).FontSize(tahoe.TextSize(c, 12)).FontWeight(600) })
+}
+
+// playlistBadge keeps the playlist order in the app accent.
+func playlistBadge(c *ui.Context, text string) ui.Element {
+	t := c.Theme()
+	return current.fillControl(c, ui.Box(c).PassThrough().Padding(3, 9).Radius(999), glass.Glass{Tint: t.Accent}).Children(func() {
+		ui.Text(c, text).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(t.AccentText)
 	})
 }
 
