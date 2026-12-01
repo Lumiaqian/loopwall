@@ -74,11 +74,11 @@ func glassSwitch(c *ui.Context, on *bool, label string) bool {
 		return tahoe.Switch(c, label, on, label)
 	}
 	t := c.Theme()
-	track := behaviors.SwitchTrack(c.Key(label), on, behaviors.SwitchTrackOptions{Label: label, Max: 18})
+	track := behaviors.SwitchTrack(c.Key(label), on, behaviors.SwitchTrackOptions{Label: label, Max: switchWidth - 2*3 - 20})
 	track.Switch.AlignItems(ui.Center).Gap(12).Children(func() {
 		ui.Text(c, label).FontSize(tahoe.TextSize(c, 12.5)).Grow(1)
 		ui.Box(c).Size(switchWidth, 26).Radius(13).Background(solidPane(t).Mix(t.Text, 0.32).MixOklab(t.Accent, track.Progress)).Border(1, t.Border).Children(func() {
-			ui.Box(c).Absolute().Top(3).Left(3+track.Target).Size(24, 20).Radius(999).Background(ui.RGB(255, 255, 255)).PassThrough()
+			ui.Box(c).Absolute().Top(3).Left(3+track.Target).Size(20, 20).Radius(10).Background(ui.RGB(255, 255, 255)).PassThrough()
 		})
 	})
 	return track.Changed
