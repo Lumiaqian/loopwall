@@ -128,7 +128,7 @@ func TestLibraryRenameContextMenuSearchAndPlayingBadge(t *testing.T) {
 
 	// Narrow window check: toolbar filter fits inside 760px width.
 	ttNarrow := ui.NewTester(a.view, 760, 640)
-	if r, ok := ttNarrow.Find("筛选资料库：全部"); !ok || r.X+r.W > 760 {
+	if r, ok := ttNarrow.Find("全部"); !ok || r.X+r.W > 760 {
 		t.Fatalf("toolbar filter overflowed 760px window: ok=%v rect=%+v", ok, r)
 	}
 

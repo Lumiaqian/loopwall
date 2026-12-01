@@ -27,7 +27,7 @@ func TestUITestPilotAgentReadyViews(t *testing.T) {
 		{
 			section: sectionLibrary,
 			opts: uitest.AuditOptions{
-				RequiredInteractive: []string{"导入视频", "搜索资料库", "筛选资料库：全部", "预览 " + media(idOne).Name},
+				RequiredInteractive: []string{"导入视频", "搜索资料库", "全部", "预览 " + media(idOne).Name},
 				RequireFocusable:    true,
 			},
 		},
@@ -47,7 +47,7 @@ func TestUITestPilotAgentReadyViews(t *testing.T) {
 		{
 			section: sectionSetting,
 			opts: uitest.AuditOptions{
-				RequiredInteractive: []string{"外观：跟随系统", "接电锁屏保持亮屏", "省电模式", "登录启动"},
+				RequiredInteractive: []string{"跟随系统", "接电锁屏时保持亮屏", "省电模式", "登录时启动管理端"},
 				RequireFocusable:    true,
 			},
 		},
@@ -119,7 +119,7 @@ func TestAgentReadyInteractiveStates(t *testing.T) {
 		tt := ui.NewTester(a.view, 960, 720)
 		opts := uitest.AuditOptions{
 			RequiredInteractive: []string{
-				"系统墙纸设置", "预览 极光夜空", "切换时机：按时长",
+				"系统墙纸设置", "预览 极光夜空", "按时长",
 				"轮播秒数", "30 秒", "1 分钟", "5 分钟", "15 分钟", "清空轮播",
 			},
 			AllowDuplicateNames: []string{"上移", "下移", "移出轮播"},
@@ -257,7 +257,7 @@ func TestGlassSegmentedHomeEndAndRTLViaSDK(t *testing.T) {
 	sel := 0
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Padding(40).Children(func() {
-			glassSegmented(c, &sel, "模式", false, "甲", "乙", "丙")
+			glassSegmented(c, &sel, "模式", "甲", "乙", "丙")
 		})
 	}, 360, 120)
 

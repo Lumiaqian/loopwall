@@ -63,6 +63,14 @@ func glassButtonKey(c *ui.Context, key string, svg *ui.SVG, label string, promin
 	return b
 }
 
+// switchRow leaves the visible title to the switch.
+func switchRow(c *ui.Context, detail string, control func()) {
+	ui.Column(c).FillWidth().Padding(12, 14).Gap(3).Children(func() {
+		control()
+		ui.Text(c, detail).FontSize(tahoe.TextSize(c, 11)).TextColor(c.Theme().TextMuted)
+	})
+}
+
 func mediaPill(c *ui.Context, label string) ui.Element {
 	if current.glass || c.Preferences().ReduceTransparency {
 		return tahoe.MediaPill(c, label).PassThrough()

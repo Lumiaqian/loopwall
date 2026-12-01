@@ -61,7 +61,7 @@ func (a *application) playlistView(c *ui.Context) {
 						if a.config.Playlist.AdvanceMode == "duration" {
 							mode = 1
 						}
-						if glassSegmented(c, &mode, "切换时机", false, "播完一遍", "按时长") {
+						if glassSegmented(c, &mode, "切换时机", "播完一遍", "按时长") {
 							a.commit(func(cfg *catalog.Config) { cfg.Playlist.AdvanceMode = []string{"end", "duration"}[mode] })
 						}
 					})

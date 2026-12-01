@@ -279,8 +279,8 @@ func (a *application) shareSettings(c *ui.Context) {
 	ui.Column(c).Gap(10).FillWidth().Children(func() {
 		sectionTitle(c, iconNearby, "局域网共享")
 		group(c, func() {
-			groupRow(c, "共享我的资料库", "已配对的 Mac 可以在「附近的 Mac」中浏览并导入你的视频；只读，关闭后立即停止。", func() {
-				if glassSwitch(c, &a.prefs.Share, "共享我的资料库", false) {
+			switchRow(c, "已配对的 Mac 可以在「附近的 Mac」中浏览并导入你的视频；只读，关闭后立即停止。", func() {
+				if glassSwitch(c, &a.prefs.Share, "共享我的资料库") {
 					a.setSharing(a.prefs.Share)
 				}
 			})
@@ -385,8 +385,8 @@ func (a *application) shareSettings(c *ui.Context) {
 				})
 				if expanded {
 					ui.Divider(c)
-					groupRow(c, "允许旧版 Loopwall 配对（不安全）", "旧版方式会把当前配对码交给尚未核验身份的对端。只在与旧版配对时打开。", func() {
-						if glassSwitch(c, &a.prefs.ShareLegacy, "允许旧版 Loopwall 配对", false) {
+					switchRow(c, "旧版方式会把当前配对码交给尚未核验身份的对端。只在与旧版配对时打开。", func() {
+						if glassSwitch(c, &a.prefs.ShareLegacy, "允许旧版 Loopwall 配对（不安全）") {
 							a.setLegacyPairing(a.prefs.ShareLegacy)
 						}
 					})

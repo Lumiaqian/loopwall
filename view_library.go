@@ -138,7 +138,7 @@ func (a *application) libraryToolbar(c *ui.Context) {
 					iconButton(c, iconX, "清除搜索").OnClick(func() { a.libraryQuery = "" })
 				}
 			})
-		glassSegmented(c, &a.libraryFilter, "筛选资料库", false, "全部", "轮播中", "未轮播")
+		glassSegmented(c, &a.libraryFilter, "筛选资料库", "全部", "轮播中", "未轮播")
 	})
 }
 

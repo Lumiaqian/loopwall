@@ -125,9 +125,8 @@ func TestDesignTokensMatchCode(t *testing.T) {
 	value("header-height", fmt.Sprintf("%dpx", headerHeight))
 	value("window-radius", fmt.Sprintf("%dpx", windowRadius))
 	value("sidebar-inset", fmt.Sprintf("%dpx", sidebarInset))
+	value("switch-width", fmt.Sprintf("%dpx", switchWidth))
 	value("sidebar-width", fmt.Sprintf("%dpx", sidebarWidth))
-	value("drag-threshold", fmt.Sprintf("%dpx", dragThreshold))
-	value("drag-frame", fmt.Sprintf("%dms", dragFrame.Milliseconds()))
 }
 
 func relativeLuminance(c ui.Color) float64 {

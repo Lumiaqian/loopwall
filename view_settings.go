@@ -20,7 +20,7 @@ func (a *application) settingsView(c *ui.Context) {
 				group(c, func() {
 					groupRow(c, "模式", "", func() {
 						mode := max(0, slices.Index(appearances, a.prefs.Appearance))
-						if glassSegmented(c, &mode, "外观", false, "跟随系统", "浅色", "深色") {
+						if glassSegmented(c, &mode, "外观", "跟随系统", "浅色", "深色") {
 							a.prefs.Appearance = appearances[mode]
 							a.savePrefs()
 						}
@@ -42,22 +42,22 @@ func (a *application) settingsView(c *ui.Context) {
 			ui.Column(c).Gap(10).FillWidth().Children(func() {
 				sectionTitle(c, iconSettings, "通用")
 				group(c, func() {
-					groupRow(c, "接电锁屏时保持亮屏", "解锁、拔掉电源或停用本墙纸时自动释放，不改变系统密码要求。", func() {
+					switchRow(c, "解锁、拔掉电源或停用本墙纸时自动释放，不改变系统密码要求。", func() {
 						keepAwake := a.config.Playlist.KeepAwakeWhenLockedOnAC
-						if glassSwitch(c, &keepAwake, "接电锁屏保持亮屏", false) {
+						if glassSwitch(c, &keepAwake, "接电锁屏时保持亮屏") {
 							a.commit(func(cfg *catalog.Config) { cfg.Playlist.KeepAwakeWhenLockedOnAC = keepAwake })
 						}
 					})
 					ui.Divider(c)
-					groupRow(c, "省电模式", "用电池、开启低电量模式或机器过热时暂停壁纸，停在当前画面。", func() {
+					switchRow(c, "用电池、开启低电量模式或机器过热时暂停壁纸，停在当前画面。", func() {
 						powerSaving := a.config.Playlist.PowerSaving
-						if glassSwitch(c, &powerSaving, "省电模式", false) {
+						if glassSwitch(c, &powerSaving, "省电模式") {
 							a.commit(func(cfg *catalog.Config) { cfg.Playlist.PowerSaving = powerSaving })
 						}
 					})
 					ui.Divider(c)
-					groupRow(c, "登录时启动管理端", "常驻菜单栏，墙纸服务卡住时自动修复；完全退出也不影响壁纸播放。", func() {
-						if glassSwitch(c, &a.login, "登录启动", false) {
+					switchRow(c, "常驻菜单栏，墙纸服务卡住时自动修复；完全退出也不影响壁纸播放。", func() {
+						if glassSwitch(c, &a.login, "登录时启动管理端") {
 							if e := mygo.App.SetOpenAtLogin(a.login); e != nil {
 								a.status = e.Error()
 								a.login = mygo.App.OpenAtLogin()
@@ -98,7 +98,7 @@ func (a *application) accentSwatches(c *ui.Context) {
 	t := c.Theme()
 	for i, ac := range accents {
 		chosen := ac.key == a.prefs.Accent || (a.prefs.Accent == "" && i == 0)
-		dot := ui.ButtonBase(c.Key("accent-"+ac.key)).Size(22, 22).Radius(11).Label(ac.label).Tooltip(ac.label)
+		dot := ui.ButtonBase(c.Key("accent-"+ac.key)).Size(22, 22).Radius(11).Label("强调色：" + ac.label).Tooltip(ac.label)
 		if ac.color.A > 0 {
 			dot.Background(ac.color)
 		} else {

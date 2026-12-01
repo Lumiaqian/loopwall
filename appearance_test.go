@@ -14,9 +14,12 @@ import (
 
 func TestAppearance(t *testing.T) {
 	for _, section := range []string{sectionLibrary, sectionPlay, sectionSetting, sectionNearby} {
-		for name, prefs := range map[string]ui.Preferences{"standard": {}, "opaque": {ReduceTransparency: true}, "contrast": {HighContrast: true}, "large": {TextScale: 1.5}} {
+		for name, prefs := range map[string]ui.Preferences{"standard": {}, "opaque": {ReduceTransparency: true}, "contrast": {HighContrast: true}, "large": {TextScale: 1.5}, "none": {}} {
 			t.Run(section+"/"+name, func(t *testing.T) {
 				a := &application{root: t.TempDir(), section: section, config: catalog.Default(), host: &fakeHost{}, displays: []platform.DisplayInfo{{Identifier: "A", Name: "内建显示器"}}}
+				if name == "none" {
+					a.prefs.Glass = "none"
+				}
 				if section == sectionNearby {
 					store, err := share.OpenStore(t.TempDir())
 					if err != nil {
@@ -44,8 +47,20 @@ func TestAppearance(t *testing.T) {
 					switch section {
 					case sectionPlay:
 						label = "系统墙纸设置"
+						if name == "large" {
+							first, ok := tt.Find("播完一遍")
+							second, found := tt.Find("按时长")
+							if !ok || !found {
+								t.Fatal("missing playback timing labels")
+							}
+
+							if second.X < first.X+first.W || first.W < 4*11.5*1.5+22 || second.X+second.W > 960 {
+								t.Fatalf("timing option bounds: first=%+v second=%+v", first, second)
+							}
+						}
 					case sectionSetting:
-						label = "外观：跟随系统"
+						role = ui.RoleRadio
+						label = "跟随系统"
 					case sectionNearby:
 						label = "粘贴"
 					}
