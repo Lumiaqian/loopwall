@@ -123,6 +123,8 @@ func TestDesignTokensMatchCode(t *testing.T) {
 	color("media-dim", "light", mediaGlass.Tint)
 	value("titlebar-height", fmt.Sprintf("%dpx", titleBarHeight))
 	value("header-height", fmt.Sprintf("%dpx", headerHeight))
+	value("window-radius", fmt.Sprintf("%dpx", windowRadius))
+	value("sidebar-inset", fmt.Sprintf("%dpx", sidebarInset))
 	value("sidebar-width", fmt.Sprintf("%dpx", sidebarWidth))
 	value("drag-threshold", fmt.Sprintf("%dpx", dragThreshold))
 	value("drag-frame", fmt.Sprintf("%dms", dragFrame.Milliseconds()))

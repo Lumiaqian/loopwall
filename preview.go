@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"sync"
 	"time"
 
@@ -265,7 +266,7 @@ func (s *previewSession) view(c *ui.Context) {
 				current.fillControl(c, ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 16).Radius(999), mediaGlass).
 					Children(func() {
 						ui.Spinner(c).TextColor(ui.RGB(255, 255, 255)).Label("正在加载视频")
-						ui.Text(c, "正在加载视频…").FontSize(12).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
+						ui.Text(c, "正在加载视频…").FontSize(tahoe.TextSize(c, 12)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
 					})
 			})
 		}
@@ -280,9 +281,9 @@ func (s *previewSession) statusCard(c *ui.Context, title, detail string, canRetr
 		current.fillControl(c, ui.Column(c).Gap(10).Padding(20, 24).Radius(16).MaxWidth(360).AlignItems(ui.Center), mediaGlass).
 			Children(func() {
 				drawIcon(c, iconAlert, 26, white)
-				ui.Text(c, title).FontSize(15).Bold().TextColor(white)
+				ui.Text(c, title).FontSize(tahoe.TextSize(c, 15)).Bold().TextColor(white)
 				if detail != "" {
-					ui.Text(c, detail).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.8)).MaxLines(3)
+					ui.Text(c, detail).FontSize(tahoe.TextSize(c, 12)).TextColor(ui.RGBA(255, 255, 255, 0.8)).MaxLines(3)
 				}
 				if canRetry {
 					b := ui.ButtonBase(c.Key("preview-retry")).Padding(7, 18).Radius(999).
@@ -294,7 +295,7 @@ func (s *previewSession) statusCard(c *ui.Context, title, detail string, canRetr
 					}
 					b.OnClick(func() { s.open(s.media) })
 					b.Children(func() {
-						ui.Text(c, "重试").FontSize(12).FontWeight(600).SingleLine()
+						ui.Text(c, "重试").FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
 					})
 				}
 			})
@@ -370,7 +371,7 @@ func (s *previewSession) controlBar(c *ui.Context, hud float32, ready, playing b
 				ui.Text(c, fmt.Sprintf("%s / %s", clock(posSec), clock(totalSec))).
 					FontSize(12).FontWeight(600).TextColor(white).Margin(0, 0, 0, 4)
 				ui.Box(c).Grow(1)
-				ui.Text(c, meta).FontSize(11).TextColor(muted).SingleLine()
+				ui.Text(c, meta).FontSize(tahoe.TextSize(c, 11)).TextColor(muted).SingleLine()
 			})
 		})
 	})

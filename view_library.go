@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"slices"
 	"strings"
 
@@ -146,7 +147,7 @@ func (a *application) wallpaperEnableBanner(c *ui.Context) {
 	t := c.Theme()
 	current.fillContent(c, ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(10, 14).Radius(14).FillWidth()).Children(func() {
 		drawIcon(c, iconMonitor, 16, t.Accent)
-		ui.Text(c, "尚未在显示器启用「Loopwall 轮播」，前往系统墙纸设置选择即可开始播放").FontSize(12).Grow(1).MinWidth(0)
+		ui.Text(c, "尚未在显示器启用「Loopwall 轮播」，前往系统墙纸设置选择即可开始播放").FontSize(tahoe.TextSize(c, 12)).Grow(1).MinWidth(0)
 		glassButton(c, iconExternal, "系统墙纸设置", false).OnClick(openWallpaperSettings)
 	})
 }
@@ -160,7 +161,7 @@ func (a *application) importProgressBanner(c *ui.Context) {
 			ui.Spinner(c).Label("正在导入")
 			ui.Text(c, fmt.Sprintf("正在导入第 %d / %d 个…", n, a.importTotal)).FontWeight(600)
 			if a.importCurrent != "" {
-				ui.Text(c, a.importCurrent).FontSize(12).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(c, a.importCurrent).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
 			}
 		})
 		ui.Progress(c, frac).FillWidth().Label("导入进度")
@@ -208,7 +209,7 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry) {
 					Absolute().Bottom(8).Left(8).Tooltip("正在播放：" + strings.Join(playing, "、")).
 					Children(func() {
 						ui.Box(c).Size(6, 6).Radius(3).Background(t.Success)
-						ui.Text(c, "播放中").FontSize(11).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
+						ui.Text(c, "播放中").FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
 					})
 			}
 			glassPill(c, clock(m.DurationSeconds), mediaGlass, ui.RGB(255, 255, 255)).Absolute().Bottom(8).Right(8)
@@ -225,7 +226,7 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry) {
 				return
 			}
 			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-				nameEl := current.onBackdrop(c, ui.Text(c, m.Name).FontSize(13).FontWeight(600).SingleLine(), false).Tooltip("双击重命名")
+				nameEl := current.onBackdrop(c, ui.Text(c, m.Name).FontSize(tahoe.TextSize(c, 13)).FontWeight(600).SingleLine(), false).Tooltip("双击重命名")
 				if nameEl.DoubleClicked() {
 					a.startRename(m)
 				}
@@ -236,7 +237,7 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry) {
 				if on := a.pinnedOn(m.ID); len(on) > 0 {
 					meta += " · 固定在 " + strings.Join(on, "、")
 				}
-				current.onBackdrop(c, ui.Text(c, meta).FontSize(11).SingleLine(), true)
+				current.onBackdrop(c, ui.Text(c, meta).FontSize(tahoe.TextSize(c, 11)).SingleLine(), true)
 			})
 			if inPlaylist {
 				iconButton(c, iconCheck, "移出轮播").TextColor(t.Accent).OnClick(func() { a.togglePlaylist(m.ID) })

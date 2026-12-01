@@ -58,22 +58,32 @@ func pick(t *ui.Theme, light, dark ui.Color) ui.Color {
 
 // fillPane fills a large pane: the look's glass, or a solid card.
 func (l *look) fillPane(c *ui.Context, e ui.Element) ui.Element {
-	if l.glass {
+	if c.Preferences().HighContrast {
+		e.Border(1, c.Theme().Border)
+	}
+	if l.glass && !c.Preferences().ReduceTransparency {
 		return e.Material(l.pane)
 	}
 	t := c.Theme()
-	return e.Background(solidPane(t)).Border(1, t.Text.Alpha(0.06))
+	if !c.Preferences().HighContrast {
+		e.Border(1, t.Text.Alpha(0.06))
+	}
+	return e.Background(solidPane(t))
 }
 
 // fillContent fills a pane of the content layer, a group or a card: the
 // look's standard material, or a solid card.
 func (l *look) fillContent(c *ui.Context, e ui.Element) ui.Element {
 	t := c.Theme()
-	if !l.glass {
+	if !l.glass || c.Preferences().ReduceTransparency {
 		return l.fillPane(c, e)
 	}
+	rim := t.Text.Alpha(0.07)
+	if c.Preferences().HighContrast {
+		rim = t.Border
+	}
 	return e.Material(contentMaterial{blur: l.contentBlur, tint: l.contentTint(t)}).
-		Border(1, t.Text.Alpha(0.07))
+		Border(1, rim)
 }
 
 // contentMaterial is a standard material: what is under it blurred, if at
@@ -120,6 +130,20 @@ var mediaGlass = glass.Glass{Style: glass.Clear, Tint: ui.RGBA(0, 0, 0, 0.28)}
 // fillControl fills a control with g, or without glass, with its tint or a
 // raised surface.
 func (l *look) fillControl(c *ui.Context, e ui.Element, g glass.Glass) ui.Element {
+	if c.Preferences().HighContrast {
+		e.Border(1, c.Theme().Border)
+	}
+	if c.Preferences().ReduceTransparency {
+		bg := solidRaised(c.Theme())
+		if g.Tint.A > 0 && !isWhite(g.Tint) {
+			if g.Tint == mediaGlass.Tint {
+				bg = ui.RGB(32, 32, 32)
+			} else {
+				bg = bg.MixOklab(g.Tint.Alpha(1), float32(g.Tint.A)/255)
+			}
+		}
+		return e.Background(bg)
+	}
 	switch {
 	case l.glass:
 		return e.Material(g)
@@ -137,6 +161,8 @@ func (l *look) fillControl(c *ui.Context, e ui.Element, g glass.Glass) ui.Elemen
 func (l *look) onBackdrop(c *ui.Context, e ui.Element, muted bool) ui.Element {
 	t := c.Theme()
 	switch {
+	case c.Preferences().HighContrast:
+		return e.TextColor(t.Text)
 	case !l.glass && muted:
 		return e.TextColor(t.TextMuted)
 	case !l.glass:

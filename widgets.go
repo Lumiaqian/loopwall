@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
@@ -15,7 +16,7 @@ func overlay(e ui.Element) ui.Element { return e.Absolute().Top(0).Left(0).Right
 func sectionTitle(c *ui.Context, svg *ui.SVG, s string) {
 	current.onBackdrop(c, ui.Row(c).Gap(6).AlignItems(ui.Center), true).Children(func() {
 		drawIcon(c, svg, 14, c.Theme().Text)
-		ui.Text(c, s).FontSize(13).Bold()
+		ui.Text(c, s).FontSize(tahoe.TextSize(c, 13)).Bold()
 	})
 }
 
@@ -31,7 +32,7 @@ func groupRow(c *ui.Context, title, detail string, control func()) {
 		ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
 			ui.Text(c, title)
 			if detail != "" {
-				ui.Text(c, detail).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, detail).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			}
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(control)
@@ -65,7 +66,7 @@ func glassButtonKey(c *ui.Context, key string, svg *ui.SVG, label string, promin
 // glassPill is a small label on glass, laid over a thumbnail.
 func glassPill(c *ui.Context, text string, g glass.Glass, fg ui.Color) ui.Element {
 	return current.fillControl(c, ui.Box(c).PassThrough().Padding(3, 9).Radius(999), g).Children(func() {
-		ui.Text(c, text).FontSize(11).FontWeight(600).TextColor(fg)
+		ui.Text(c, text).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(fg)
 	})
 }
 
@@ -99,8 +100,8 @@ func emptyState(c *ui.Context, svg *ui.SVG, title, detail string, action ...func
 		ui.Box(c).Size(64, 64).Radius(18).Center().Background(t.Accent.Alpha(0.12)).TextColor(t.Accent).Children(func() {
 			drawIcon(c, svg, 28, t.Accent)
 		})
-		ui.Text(c, title).FontSize(16).Bold()
-		ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, title).FontSize(tahoe.TextSize(c, 16)).Bold()
+		ui.Text(c, detail).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 		if len(action) > 0 && action[0] != nil {
 			ui.Box(c).Margin(6, 0, 0, 0).Children(action[0])
 		}

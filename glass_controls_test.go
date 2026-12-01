@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
@@ -186,5 +187,37 @@ func TestGlassNavIgnoresArrowsWhileTyping(t *testing.T) {
 	tt.Advance(time.Second)
 	if section != "a" {
 		t.Fatalf("arrow keys in focused TextInput changed section to %q", section)
+	}
+}
+
+// A reduced-motion selection must paint its settled geometry on the first frame.
+func TestReducedMotionSelection(t *testing.T) {
+	for _, control := range []string{"switch", "segments"} {
+		t.Run(control, func(t *testing.T) {
+			var on bool
+			var selected int
+			tt := ui.NewTester(func(c *ui.Context) {
+				if control == "switch" {
+					glassSwitch(c, &on, "开关", false)
+				} else {
+					glassSegmented(c, &selected, "模式", false, "一", "二")
+				}
+			}, 320, 90)
+			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
+			tt.Frame()
+			initial := append([]byte(nil), tt.Image().Pix...)
+			on = true
+			selected = 1
+			tt.Frame()
+			immediate := append([]byte(nil), tt.Image().Pix...)
+			tt.Advance(32 * time.Millisecond)
+			if bytes.Equal(initial, immediate) || !bytes.Equal(immediate, tt.Image().Pix) {
+				t.Fatal("selection did not settle on the first frame")
+			}
+			tt.Advance(2 * time.Second)
+			if !bytes.Equal(immediate, tt.Image().Pix) {
+				t.Fatal("lens changed after the immediate selection")
+			}
+		})
 	}
 }

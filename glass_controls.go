@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"time"
 
 	"github.com/Lumiaqian/mygo-ui-sdk/behaviors"
@@ -32,6 +33,13 @@ func lensGlass(rest, l float32) glass.Glass {
 
 // lensRim is the hairline that lights a lens's edge as it swells.
 func lensRim(l float32) ui.Color { return ui.RGBA(255, 255, 255, 0.45*l) }
+
+func lensPosition(c *ui.Context, e ui.Element, key string, target float32) float32 {
+	if c.Preferences().ReduceMotion {
+		return target
+	}
+	return e.AnimateTo(key, target, ui.Smooth)
+}
 
 func absf(v float32) float32 {
 	if v < 0 {
@@ -65,8 +73,14 @@ func glassSegmented(c *ui.Context, selected *int, label string, disabled bool, l
 	})
 	track := res.Track.Padding(pad).Radius(999).Background(t.Text.Alpha(0.06)).
 		Label(label + "：" + labels[*selected])
+	if c.Preferences().HighContrast {
+		track.Border(1, t.Border)
+	}
+	if c.Preferences().ReduceTransparency {
+		track.Background(solidBackground(t))
+	}
 	target := res.Target
-	x := track.AnimateTo("lens", target, ui.Smooth)
+	x := lensPosition(c, track, "lens", target)
 	if res.Dragging {
 		x = target // under the pointer, without lag
 	}
@@ -74,8 +88,8 @@ func glassSegmented(c *ui.Context, selected *int, label string, disabled bool, l
 	if res.Dragging || absf(x-target) > 0.5 {
 		swell = 1
 	}
-	l := track.AnimateTo("swell", swell, ui.Smooth)
-	if !current.glass {
+	l := lensPosition(c, track, "swell", swell)
+	if !current.glass || c.Preferences().ReduceMotion || c.Preferences().ReduceTransparency {
 		l = 0 // a solid lens does not swell
 	}
 	track.Children(func() {
@@ -127,25 +141,32 @@ func glassSwitch(c *ui.Context, on *bool, label string, disabled bool) bool {
 		FrameInterval: dragFrame,
 	})
 	sw := res.Switch.Size(w, h).Radius(999)
+	if c.Preferences().HighContrast {
+		sw.Border(1, t.Border)
+	}
 	target := res.Target
-	x := sw.AnimateTo("knob", target, ui.Smooth)
+	x := lensPosition(c, sw, "knob", target)
 	if res.Active {
 		x = target // under the pointer, without lag
 	}
 	// The track's color follows the knob, so the lens has it to bend.
-	sw.Background(t.Text.Alpha(0.12).MixOklab(t.Accent, sw.AnimateTo("on", res.Progress, ui.Smooth)))
+	off := t.Text.Alpha(0.12)
+	if c.Preferences().ReduceTransparency {
+		off = pick(t, ui.RGB(130, 130, 135), ui.RGB(96, 96, 100))
+	}
+	sw.Background(off.MixOklab(t.Accent, lensPosition(c, sw, "on", res.Progress)))
 	var swell float32
 	if res.Active || sw.Pressed() || absf(x-target) > 0.5 {
 		swell = 1
 	}
-	l := sw.AnimateTo("lens", swell, ui.Smooth)
-	if !current.glass {
+	l := lensPosition(c, sw, "lens", swell)
+	if !current.glass || c.Preferences().ReduceMotion || c.Preferences().ReduceTransparency {
 		l = 0 // a solid knob does not swell
 	}
 	kw, kh := knobW+l*(lensW-knobW), knobH+l*(lensH-knobH)
 	sw.Children(func() {
 		knob := ui.Box(c).Absolute().Top((h-kh)/2).Left(x+(knobW-kw)/2).Size(kw, kh).Radius(999).PassThrough()
-		if current.glass {
+		if current.glass && !c.Preferences().ReduceTransparency {
 			knob.Material(lensGlass(0.85, l)).InsetShadow(0, 0, 0, 1, lensRim(l))
 		} else {
 			knob.Background(ui.RGB(255, 255, 255)) // a switch's knob is white in either theme
@@ -184,13 +205,13 @@ func glassNav(c *ui.Context, selected *string, items []navItem) bool {
 	nav.Root.Gap(gap).Padding(0, inset)
 	*selected = items[at].id
 	target := float32(at * (rowH + gap))
-	y := nav.Root.AnimateTo("lens", target, ui.Smooth)
+	y := lensPosition(c, nav.Root, "lens", target)
 	var swell float32
 	if absf(y-target) > 0.5 {
 		swell = 1
 	}
-	l := nav.Root.AnimateTo("swell", swell, ui.Smooth)
-	if !current.glass {
+	l := lensPosition(c, nav.Root, "swell", swell)
+	if !current.glass || c.Preferences().ReduceMotion || c.Preferences().ReduceTransparency {
 		l = 0
 	}
 	nav.Root.Children(func() {
@@ -217,10 +238,10 @@ func glassNav(c *ui.Context, selected *string, items []navItem) bool {
 					if it.accentBadge {
 						ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 							ui.Box(c).Size(6, 6).Radius(3).Background(t.Accent)
-							ui.Text(c, it.badge).FontSize(11).FontWeight(600).TextColor(t.Accent)
+							ui.Text(c, it.badge).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(t.Accent)
 						})
 					} else {
-						ui.Text(c, it.badge).FontSize(11).FontWeight(600).TextColor(t.TextMuted)
+						ui.Text(c, it.badge).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(t.TextMuted)
 					}
 				}
 			})

@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/share"
@@ -46,7 +47,7 @@ func (a *application) nearbyView(c *ui.Context) {
 					t := c.Theme()
 					ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(t.TextMuted).Children(func() {
 						ui.Spinner(c).Label("正在搜索局域网设备")
-						ui.Text(c, "持续扫描局域网中…").FontSize(12)
+						ui.Text(c, "持续扫描局域网中…").FontSize(tahoe.TextSize(c, 12))
 					})
 				})
 			default:
@@ -70,7 +71,7 @@ func warnRow(c *ui.Context, text string) {
 	t := c.Theme()
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 14).FillWidth().TextColor(t.Warning).Children(func() {
 		drawIcon(c, iconAlert, t.FontSize, t.Warning)
-		ui.Text(c, text).FontSize(12).Grow(1)
+		ui.Text(c, text).FontSize(tahoe.TextSize(c, 12)).Grow(1)
 	})
 }
 
@@ -179,11 +180,11 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 					ui.Divider(c)
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 14).FillWidth().TextColor(t.Success).Children(func() {
 						drawIcon(c, iconCheck, t.FontSize, t.Success)
-						ui.Text(c, fbText).FontSize(12).Grow(1)
+						ui.Text(c, fbText).FontSize(tahoe.TextSize(c, 12)).Grow(1)
 					})
 				case pairingHintProgress:
 					ui.Divider(c)
-					ui.Text(c, fbText).FontSize(11).TextColor(t.TextMuted).Padding(8, 14)
+					ui.Text(c, fbText).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted).Padding(8, 14)
 				}
 			})
 			return
@@ -191,7 +192,7 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 		r := s.remotes[p.Device]
 		switch {
 		case r == nil || (r.err == nil && r.items == nil):
-			current.onBackdrop(c, ui.Text(c, "正在读取对方的资料库…").FontSize(12), true)
+			current.onBackdrop(c, ui.Text(c, "正在读取对方的资料库…").FontSize(tahoe.TextSize(c, 12)), true)
 		case r.err != nil:
 			group(c, func() {
 				groupRow(c, "无法读取对方的资料库", friendly(r.err), func() {
@@ -203,7 +204,7 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 				})
 			})
 		case len(r.items) == 0:
-			current.onBackdrop(c, ui.Text(c, "对方的资料库是空的。").FontSize(12), true)
+			current.onBackdrop(c, ui.Text(c, "对方的资料库是空的。").FontSize(tahoe.TextSize(c, 12)), true)
 		default:
 			ui.Row(c).Wrap().Gap(18).FillWidth().AlignItems(ui.Start).Children(func() {
 				for _, it := range r.items {
@@ -241,15 +242,15 @@ func (a *application) remoteCard(c *ui.Context, p share.Peer, it share.Item) {
 		})
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-				current.onBackdrop(c, ui.Text(c, it.Name).FontSize(13).FontWeight(600).SingleLine(), false)
+				current.onBackdrop(c, ui.Text(c, it.Name).FontSize(tahoe.TextSize(c, 13)).FontWeight(600).SingleLine(), false)
 				meta := fmt.Sprintf("%s · %s fps · %s", resolution(it.Width, it.Height), trimFloat(it.FrameRate), sizeText(it.Size))
-				current.onBackdrop(c, ui.Text(c, meta).FontSize(11).SingleLine(), true)
+				current.onBackdrop(c, ui.Text(c, meta).FontSize(tahoe.TextSize(c, 11)).SingleLine(), true)
 			})
 			switch {
 			case have:
 				ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(t.Accent).Tooltip("已导入为「" + local.Name + "」").Children(func() {
 					drawIcon(c, iconCheck, 13, t.Accent)
-					ui.Text(c, "已导入").FontSize(12).FontWeight(600)
+					ui.Text(c, "已导入").FontSize(tahoe.TextSize(c, 12)).FontWeight(600)
 				})
 			case pl != nil && pl.err == "":
 				iconButton(c, iconX, "取消下载").OnClick(pl.cancel)
@@ -262,7 +263,7 @@ func (a *application) remoteCard(c *ui.Context, p share.Peer, it share.Item) {
 			}
 		})
 		if pl != nil && pl.err != "" {
-			ui.Text(c, pl.err).FontSize(11).TextColor(t.Warning).MaxLines(2)
+			ui.Text(c, pl.err).FontSize(tahoe.TextSize(c, 11)).TextColor(t.Warning).MaxLines(2)
 		}
 	})
 }
@@ -290,7 +291,7 @@ func (a *application) shareSettings(c *ui.Context) {
 				ui.Divider(c)
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 14).FillWidth().TextColor(t.Warning).Children(func() {
 					drawIcon(c, iconAlert, t.FontSize, t.Warning)
-					ui.Text(c, "无法共享："+s.err).FontSize(12).Grow(1)
+					ui.Text(c, "无法共享："+s.err).FontSize(tahoe.TextSize(c, 12)).Grow(1)
 				})
 			}
 			if a.prefs.Share && s.err == "" {
@@ -298,7 +299,7 @@ func (a *application) shareSettings(c *ui.Context) {
 				note, problem := publishNote(s.status, s.name)
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 14).FillWidth().Children(func() {
 					dot := ui.Box(c).Size(7, 7).Radius(4).Shrink(0).Background(t.Success)
-					text := ui.Text(c, note).FontSize(12).Grow(1)
+					text := ui.Text(c, note).FontSize(tahoe.TextSize(c, 12)).Grow(1)
 					switch {
 					case problem:
 						dot.Background(t.Warning)
@@ -319,7 +320,7 @@ func (a *application) shareSettings(c *ui.Context) {
 				}
 				groupRow(c, "配对码", "在另一台 Mac 的「附近的 Mac」输入这六位数字。使用一次或连续输错五次后失效。", func() {
 					if digits := s.server.Code(); len(digits) == 6 {
-						ui.Text(c, digits[:3]+" "+digits[3:]).Font(codeFont).FontSize(20).Bold()
+						ui.Text(c, digits[:3]+" "+digits[3:]).Font(codeFont).FontSize(tahoe.TextSize(c, 20)).Bold()
 					}
 					if code != "" && s.showManualCode {
 						copyLabel, copyIcon := "复制", iconCopy
@@ -349,8 +350,8 @@ func (a *application) shareSettings(c *ui.Context) {
 				if code != "" && s.showManualCode {
 					first, second := codeLines(code)
 					ui.Column(c).Gap(4).Padding(0, 14, 12).Children(func() {
-						ui.Text(c, first).Font(codeFont).FontSize(20).Bold().TextColor(t.Accent).Selectable()
-						ui.Text(c, second).Font(codeFont).FontSize(20).Bold().TextColor(t.Accent).Selectable()
+						ui.Text(c, first).Font(codeFont).FontSize(tahoe.TextSize(c, 20)).Bold().TextColor(t.Accent).Selectable()
+						ui.Text(c, second).Font(codeFont).FontSize(tahoe.TextSize(c, 20)).Bold().TextColor(t.Accent).Selectable()
 					})
 				}
 				ui.Divider(c)
@@ -376,9 +377,9 @@ func (a *application) shareSettings(c *ui.Context) {
 				toggle.Children(func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
 						drawIcon(c, chevron, 14, t.TextMuted)
-						ui.Text(c, "旧版兼容选项").FontSize(12).TextColor(t.TextMuted).Grow(1)
+						ui.Text(c, "旧版兼容选项").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted).Grow(1)
 						if legacyState != "" {
-							ui.Text(c, legacyState).FontSize(11).FontWeight(600).TextColor(t.Warning)
+							ui.Text(c, legacyState).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(t.Warning)
 						}
 					})
 				})
@@ -393,7 +394,7 @@ func (a *application) shareSettings(c *ui.Context) {
 						ui.Divider(c)
 						warnRow(c, "6 位数字无法识别冒充者：同一网络里的恶意设备可以冒充这台 Mac，骗走输入的数字并拿到资料库的读取权限。")
 						if legacy := s.server.Code(); legacy != "" {
-							ui.Text(c, "旧版配对码  "+legacy[:3]+" "+legacy[3:]).Font(codeFont).FontSize(16).Bold().TextColor(t.Warning).Padding(0, 14, 12)
+							ui.Text(c, "旧版配对码  "+legacy[:3]+" "+legacy[3:]).Font(codeFont).FontSize(tahoe.TextSize(c, 16)).Bold().TextColor(t.Warning).Padding(0, 14, 12)
 						}
 					}
 				}
