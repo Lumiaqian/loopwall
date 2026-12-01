@@ -128,7 +128,7 @@ func (a *application) libraryToolbar(c *ui.Context) {
 	ui.Row(c).Gap(12).AlignItems(ui.Center).FillWidth().Children(func() {
 		current.fillContent(c, ui.Row(c).Grow(1).MinWidth(140).Height(34).Padding(0, 12).Gap(8).AlignItems(ui.Center).Radius(999)).
 			Children(func() {
-				ui.Icon(c, iconSearch).FontSize(14).TextColor(t.TextMuted)
+				drawIcon(c, iconSearch, 14, t.TextMuted)
 				in := ui.TextInputBase(c, &a.libraryQuery).Search().Grow(1).MinWidth(0).
 					Placeholder("搜索视频…").Label("搜索资料库").FocusBind(&a.focus, focusSearch)
 				if in.Shortcut(0, ui.KeyEscape) && a.libraryQuery != "" {
@@ -145,7 +145,7 @@ func (a *application) libraryToolbar(c *ui.Context) {
 func (a *application) wallpaperEnableBanner(c *ui.Context) {
 	t := c.Theme()
 	current.fillContent(c, ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(10, 14).Radius(14).FillWidth()).Children(func() {
-		ui.Icon(c, iconMonitor).FontSize(16).TextColor(t.Accent)
+		drawIcon(c, iconMonitor, 16, t.Accent)
 		ui.Text(c, "尚未在显示器启用「Loopwall 轮播」，前往系统墙纸设置选择即可开始播放").FontSize(12).Grow(1).MinWidth(0)
 		glassButton(c, iconExternal, "系统墙纸设置", false).OnClick(openWallpaperSettings)
 	})
@@ -190,13 +190,13 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry) {
 			if bm := a.thumb(m.ID); bm != nil {
 				ui.Image(c, bm).Fill().Fit(ui.Cover)
 			} else {
-				ui.Box(c).Fill().Center().TextColor(t.TextMuted).Children(func() { ui.Icon(c, iconFilm).FontSize(28) })
+				ui.Box(c).Fill().Center().TextColor(t.TextMuted).Children(func() { drawIcon(c, iconFilm, 28, c.Theme().TextMuted) })
 			}
 			if playK > 0.01 {
 				scale := 0.86 + 0.14*playK
 				overlay(ui.Box(c)).PassThrough().Center().Opacity(playK).Scale(scale, scale).Children(func() {
 					current.fillControl(c, ui.Box(c).Size(56, 56).Radius(28).Center(), mediaGlass).TextColor(ui.RGB(255, 255, 255)).Children(func() {
-						ui.Icon(c, iconPlay).FontSize(20)
+						drawIcon(c, iconPlay, 20, ui.RGB(255, 255, 255))
 					})
 				})
 			}

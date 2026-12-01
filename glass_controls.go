@@ -208,7 +208,7 @@ func glassNav(c *ui.Context, selected *string, items []navItem) bool {
 				b.Background(t.SurfaceHover)
 			}
 			b.Children(func() {
-				ui.Icon(c, it.icon).FontSize(16).TextColor(t.Accent)
+				drawIcon(c, it.icon, 16, t.Accent)
 				name := ui.Text(c, it.label).Grow(1).SingleLine()
 				if on {
 					name.FontWeight(600)

@@ -69,7 +69,7 @@ const legacyTypedWarning = "旧版方式会把当前配对码交给尚未核验�
 func warnRow(c *ui.Context, text string) {
 	t := c.Theme()
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 14).FillWidth().TextColor(t.Warning).Children(func() {
-		ui.Icon(c, iconAlert)
+		drawIcon(c, iconAlert, t.FontSize, t.Warning)
 		ui.Text(c, text).FontSize(12).Grow(1)
 	})
 }
@@ -178,7 +178,7 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 				case pairingHintValid:
 					ui.Divider(c)
 					ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 14).FillWidth().TextColor(t.Success).Children(func() {
-						ui.Icon(c, iconCheck)
+						drawIcon(c, iconCheck, t.FontSize, t.Success)
 						ui.Text(c, fbText).FontSize(12).Grow(1)
 					})
 				case pairingHintProgress:
@@ -227,7 +227,7 @@ func (a *application) remoteCard(c *ui.Context, p share.Peer, it share.Item) {
 			if bm, _ := s.thumbs.Get(key); bm != nil {
 				ui.Image(c, bm).Fill().Fit(ui.Cover)
 			} else {
-				ui.Box(c).Fill().Center().TextColor(t.TextMuted).Children(func() { ui.Icon(c, iconFilm).FontSize(28) })
+				ui.Box(c).Fill().Center().TextColor(t.TextMuted).Children(func() { drawIcon(c, iconFilm, 28, c.Theme().TextMuted) })
 			}
 			glassPill(c, clock(it.DurationSeconds), mediaGlass, ui.RGB(255, 255, 255)).Absolute().Bottom(8).Right(8)
 			if pl != nil && pl.err == "" {
@@ -248,7 +248,7 @@ func (a *application) remoteCard(c *ui.Context, p share.Peer, it share.Item) {
 			switch {
 			case have:
 				ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(t.Accent).Tooltip("已导入为「" + local.Name + "」").Children(func() {
-					ui.Icon(c, iconCheck).FontSize(13)
+					drawIcon(c, iconCheck, 13, t.Accent)
 					ui.Text(c, "已导入").FontSize(12).FontWeight(600)
 				})
 			case pl != nil && pl.err == "":
@@ -289,7 +289,7 @@ func (a *application) shareSettings(c *ui.Context) {
 			if s.err != "" {
 				ui.Divider(c)
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 14).FillWidth().TextColor(t.Warning).Children(func() {
-					ui.Icon(c, iconAlert)
+					drawIcon(c, iconAlert, t.FontSize, t.Warning)
 					ui.Text(c, "无法共享："+s.err).FontSize(12).Grow(1)
 				})
 			}
@@ -375,7 +375,7 @@ func (a *application) shareSettings(c *ui.Context) {
 				}
 				toggle.Children(func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-						ui.Icon(c, chevron).FontSize(14).TextColor(t.TextMuted)
+						drawIcon(c, chevron, 14, t.TextMuted)
 						ui.Text(c, "旧版兼容选项").FontSize(12).TextColor(t.TextMuted).Grow(1)
 						if legacyState != "" {
 							ui.Text(c, legacyState).FontSize(11).FontWeight(600).TextColor(t.Warning)

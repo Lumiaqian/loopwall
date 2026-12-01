@@ -45,7 +45,7 @@ func (a *application) playlistView(c *ui.Context) {
 					for _, e := range a.runtime.Errors {
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 12).Radius(8).FillWidth().
 							Background(t.Warning.Alpha(0.12)).TextColor(t.Warning).Children(func() {
-							ui.Icon(c, iconAlert)
+							drawIcon(c, iconAlert, t.FontSize, t.Warning)
 							ui.Text(c, e).FontSize(12).Grow(1)
 						})
 					}
@@ -265,7 +265,7 @@ func (a *application) orderRow(c *ui.Context, i, n int, m catalog.MediaEntry) {
 				line.Bottom(0)
 			}
 		}
-		ui.Icon(c, iconGrip).FontSize(14).TextColor(t.TextMuted).Cursor(ui.CursorGrab)
+		drawIcon(c, iconGrip, 14, t.TextMuted).Cursor(ui.CursorGrab)
 		ui.Text(c, fmt.Sprintf("%02d", i+1)).FontSize(12).FontWeight(600).TextColor(t.TextMuted).Width(20)
 		thumbBox(c, a.thumb(m.ID), 64, 36, 5)
 		ui.Column(c).Gap(1).Grow(1).MinWidth(0).Children(func() {
@@ -309,7 +309,7 @@ func (a *application) displayCard(c *ui.Context, key, name string, builtIn bool)
 		}
 		ui.Column(c).Gap(5).Grow(1).MinWidth(0).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconMonitor).TextColor(t.TextMuted)
+				drawIcon(c, iconMonitor, c.Theme().FontSize, t.TextMuted)
 				ui.Text(c, name).FontWeight(600).SingleLine().Shrink(1)
 				if builtIn {
 					ui.Badge(c, "内建")
@@ -418,7 +418,7 @@ func (a *application) repairBanner(c *ui.Context) {
 	t := c.Theme()
 	current.fillContent(c, ui.Box(c).Radius(14).Clip().FillWidth()).Border(1, t.Warning.Alpha(0.35)).Children(func() {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(12, 14).FillWidth().Background(t.Warning.Alpha(0.14)).Children(func() {
-			ui.Icon(c, iconAlert).FontSize(18).TextColor(t.Warning)
+			drawIcon(c, iconAlert, 18, t.Warning)
 			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 				ui.Text(c, "壁纸好像停了").FontWeight(600)
 				ui.Text(c, "系统墙纸服务没有响应。修复会重建它，所有显示器的墙纸会闪一下；锁屏时出现属于正常，没在用本壁纸也可以忽略。").FontSize(11).TextColor(t.TextMuted)

@@ -279,7 +279,7 @@ func (s *previewSession) statusCard(c *ui.Context, title, detail string, canRetr
 	overlay(ui.Box(c)).Center().Children(func() {
 		current.fillControl(c, ui.Column(c).Gap(10).Padding(20, 24).Radius(16).MaxWidth(360).AlignItems(ui.Center), mediaGlass).
 			Children(func() {
-				ui.Icon(c, iconAlert).FontSize(26).TextColor(white)
+				drawIcon(c, iconAlert, 26, white)
 				ui.Text(c, title).FontSize(15).Bold().TextColor(white)
 				if detail != "" {
 					ui.Text(c, detail).FontSize(12).TextColor(ui.RGBA(255, 255, 255, 0.8)).MaxLines(3)
@@ -386,7 +386,7 @@ func mediaButton(c *ui.Context, svg *ui.SVG, label string, disabled bool, onClic
 		b.Background(ui.RGBA(255, 255, 255, 0.16))
 	}
 	b.OnClick(onClick)
-	b.Children(func() { ui.Icon(c, svg).FontSize(15) })
+	b.Children(func() { drawIcon(c, svg, 15, ui.RGB(255, 255, 255)) })
 }
 
 // previewNeighbor returns the media item delta steps away from currentID

@@ -97,7 +97,7 @@ func dropHint(c *ui.Context, k float32) {
 	overlay(ui.Box(c)).PassThrough().Background(ui.RGBA(0, 0, 0, 0.22*k)).Center().Children(func() {
 		pane := ui.Column(c).Gap(10).Padding(28, 40).Radius(28).AlignItems(ui.Center).Opacity(k).Scale(0.94+0.06*k, 0.94+0.06*k)
 		current.fillControl(c, pane, glass.Glass{}).InsetShadow(0, 0, 0, 2, t.Accent.Alpha(0.6)).Children(func() {
-			ui.Icon(c, iconImport).FontSize(34).TextColor(t.Accent)
+			drawIcon(c, iconImport, 34, t.Accent)
 			ui.Text(c, "松开以导入到资料库").FontSize(17).Bold()
 			ui.Text(c, "支持 MP4、MOV、M4V；文件夹会导入其中的全部视频").FontSize(12).TextColor(t.TextMuted)
 		})
@@ -195,7 +195,7 @@ func (a *application) sidebar(c *ui.Context) {
 			}
 			repair.OnClick(func() { a.startWallpaperRepair() })
 			repair.Children(func() {
-				ui.Icon(c, iconAlert).FontSize(15)
+				drawIcon(c, iconAlert, 15, c.Theme().Text)
 				ui.Text(c, "修复壁纸").FontSize(12).FontWeight(600).SingleLine()
 			})
 		}

@@ -14,7 +14,7 @@ func overlay(e ui.Element) ui.Element { return e.Absolute().Top(0).Left(0).Right
 // backdrop.
 func sectionTitle(c *ui.Context, svg *ui.SVG, s string) {
 	current.onBackdrop(c, ui.Row(c).Gap(6).AlignItems(ui.Center), true).Children(func() {
-		ui.Icon(c, svg).FontSize(14)
+		drawIcon(c, svg, 14, c.Theme().Text)
 		ui.Text(c, s).FontSize(13).Bold()
 	})
 }
@@ -55,7 +55,7 @@ func glassButtonKey(c *ui.Context, key string, svg *ui.SVG, label string, promin
 	b := current.fillControl(c, ui.ButtonBase(c.Key(key)).Padding(8, 16).Gap(6).Radius(999), g).TextColor(fg).Label(label)
 	b.Children(func() {
 		if svg != nil {
-			ui.Icon(c, svg)
+			drawIcon(c, svg, c.Theme().FontSize, fg)
 		}
 		ui.Text(c, label).FontWeight(600).SingleLine()
 	})
@@ -78,7 +78,7 @@ func iconButton(c *ui.Context, svg *ui.SVG, label string) ui.Element {
 	case b.Hovered():
 		b.Background(t.SurfaceHover).TextColor(t.Text)
 	}
-	b.Children(func() { ui.Icon(c, svg).FontSize(15) })
+	b.Children(func() { drawIcon(c, svg, 15, c.Theme().Text) })
 	return b
 }
 
@@ -88,7 +88,7 @@ func thumbBox(c *ui.Context, bm *ui.Bitmap, w, h, r float32) ui.Element {
 		if bm != nil {
 			ui.Image(c, bm).Size(w, h).Fit(ui.Cover)
 		} else {
-			ui.Icon(c, iconFilm)
+			drawIcon(c, iconFilm, c.Theme().FontSize, c.Theme().TextMuted)
 		}
 	})
 }
@@ -97,7 +97,7 @@ func emptyState(c *ui.Context, svg *ui.SVG, title, detail string, action ...func
 	t := c.Theme()
 	ui.Column(c).Grow(1).FillWidth().Center().Gap(10).Padding(40).Children(func() {
 		ui.Box(c).Size(64, 64).Radius(18).Center().Background(t.Accent.Alpha(0.12)).TextColor(t.Accent).Children(func() {
-			ui.Icon(c, svg).FontSize(28)
+			drawIcon(c, svg, 28, t.Accent)
 		})
 		ui.Text(c, title).FontSize(16).Bold()
 		ui.Text(c, detail).FontSize(12).TextColor(t.TextMuted)

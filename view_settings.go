@@ -138,7 +138,7 @@ func (a *application) lookCard(c *ui.Context, l *look) {
 				name := ui.Text(c, l.label).FontWeight(600)
 				if chosen {
 					name.TextColor(t.Accent)
-					ui.Icon(c, iconCheck).FontSize(13).TextColor(t.Accent)
+					drawIcon(c, iconCheck, 13, t.Accent)
 				}
 			})
 			ui.Text(c, l.about).FontSize(11).TextColor(t.TextMuted).MaxLines(2)
