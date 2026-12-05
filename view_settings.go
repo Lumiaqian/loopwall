@@ -87,7 +87,7 @@ func (a *application) settingsView(c *ui.Context) {
 					})
 				})
 			})
-			current.onBackdrop(c, ui.Text(c, strings.TrimSpace("Loopwall "+mygo.App.Version())+" · 基于 Phosphene v1.11.4 · MyGO v0.10.0 · MIT License").FontSize(tahoe.TextSize(c, 11)), true)
+			current.onBackdrop(c, ui.Text(c, strings.TrimSpace("Loopwall "+mygo.App.Version())+" · 基于 Phosphene v1.11.4 · MyGO v0.11.1 · MIT License").FontSize(tahoe.TextSize(c, 11)), true)
 		})
 	})
 }
