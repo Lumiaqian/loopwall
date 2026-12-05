@@ -126,6 +126,7 @@ func TestDesignTokensMatchCode(t *testing.T) {
 	value("window-radius", fmt.Sprintf("%dpx", windowRadius))
 	value("sidebar-inset", fmt.Sprintf("%dpx", sidebarInset))
 	value("switch-width", fmt.Sprintf("%dpx", switchWidth))
+	value("segment-track-height", fmt.Sprintf("%dpx", segmentTrackHeight))
 	value("sidebar-width", fmt.Sprintf("%dpx", sidebarWidth))
 }
 

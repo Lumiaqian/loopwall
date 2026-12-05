@@ -26,45 +26,113 @@ func absf(v float32) float32 {
 	return v
 }
 
-func glassSegmented(c *ui.Context, selected *int, label string, labels ...string) bool {
-	before := *selected
-	if !current.glass && !c.Preferences().ReduceTransparency {
-		solidSegments(c, selected, label, labels)
-	} else if next := tahoe.Segmented(c, label, before, labels); next >= 0 {
-		*selected = next
-	}
-	return *selected != before
-}
+const segmentTrackHeight = 34
 
-// The SDK has no app-scoped opaque preference. Use the same radio and drag
-// behaviors on solid surfaces for the local no-glass look.
-func solidSegments(c *ui.Context, selected *int, label string, labels []string) {
-	size := tahoe.TextSize(c, 11.5)
+// Keep the SDK's radio and drag behavior with Loopwall's three looks. The
+// pressed radio and the visible lens have separate positions during a gesture.
+func glassSegmented(c *ui.Context, selected *int, label string, labels ...string) bool {
+	if len(labels) == 0 {
+		return false
+	}
+	const inset, magnify, dragThreshold = 3, 0.08, 3
+	const position = "segment-position"
+	before := *selected
+	size := tahoe.TextSize(c, 12)
+	height := tahoe.TextSize(c, segmentTrackHeight) - 2*inset
 	var widest float32
 	for _, name := range labels {
-		w, _ := c.MeasureText(0, ui.Span{Text: name, Size: size * 1.08, Weight: 600})
+		w, _ := c.MeasureText(0, ui.Span{Text: name, Size: size * (1 + magnify), Weight: 600})
 		widest = max(widest, w)
 	}
 	width := float32(math.Ceil(float64(widest + tahoe.TextSize(c, 22))))
+	travel := float32(len(labels)-1) * width
+	rtl := c.Direction() == ui.RightToLeft
+	visualIndex := func(i int) int {
+		if rtl {
+			return len(labels) - 1 - i
+		}
+		return i
+	}
+	prefs := c.Preferences()
 	t := c.Theme()
+	translucent := current.glass && !prefs.ReduceTransparency
+	background, border := t.Text.Alpha(0.06), t.Text.Alpha(0.07)
+	if !translucent {
+		background = solidBackground(t).Mix(t.Text, 0.06)
+	}
+	if prefs.HighContrast {
+		border = t.Border
+	}
 	parts := behaviors.SegmentedGroup(c.Key(label), selected, behaviors.SegmentedGroupOptions{Label: label, Labels: labels})
-	parts.Track.Padding(3).Radius(999).Background(solidBackground(t)).Border(1, t.Border).Children(func() {
+	track := parts.Track.Size(travel+width+2*inset, height+2*inset).Padding(inset).Radius(999).Background(background).Border(1, border)
+	displayed := ui.Local(track, position, func() float32 { return float32(visualIndex(*selected)) * width })
+	track.Children(func() {
+		items := make([]ui.Element, len(labels))
+		var drag behaviors.TrackDragResult
+		for i := range labels {
+			item := parts.Segment(i).Size(width, height).Shrink(0).Radius(999).ZIndex(1)
+			items[i] = item
+			d := behaviors.TrackDrag(c, item, "segment-drag", *displayed, false, behaviors.TrackDragOptions{Max: travel, Threshold: dragThreshold})
+			if d.Active || d.Released {
+				drag = d
+			}
+		}
+		if drag.WasDrag {
+			*selected = visualIndex(int(drag.Pos/width + 0.5))
+			items[*selected].Focus(ui.FocusOptions{PreventScroll: true})
+		}
+		target := float32(visualIndex(*selected)) * width
+		dragging := drag.Active && drag.Moved > dragThreshold
+		if dragging {
+			// Update the same channel the spring uses on release, so its first
+			// frame starts where the user last saw the lens.
+			*displayed = track.Jump(position, drag.Pos)
+		} else if target == *displayed {
+			track.Jump(position, target)
+		} else {
+			spring := ui.Smooth
+			// A new destination starts from the displayed position without
+			// carrying the previous segment's or pointer's momentum.
+			spring.Spring.Velocity = target - *displayed
+			*displayed = min(travel, max(0, track.AnimateTo(position, target, spring)))
+		}
+		var swell float32
+		if translucent {
+			var goal float32
+			if !prefs.ReduceMotion && (dragging || items[*selected].Pressed() || absf(*displayed-target) > 0.3) {
+				goal = 1
+			}
+			swell = track.AnimateTo("segment-swell", goal, ui.Smooth)
+		}
+		outset := 2 * swell
+		lens := ui.Box(c).Absolute().Left(inset+*displayed-outset).Top(inset-outset).
+			Size(width+2*outset, height+2*outset).Radius(999).PassThrough()
+		if translucent {
+			g := glass.Glass{Tint: t.Text.Alpha(0.12 * (1 - swell))}
+			if swell > 0.3 {
+				g.Style = glass.Clear
+			}
+			lens.Material(g).InsetShadow(0, 0, 0, 1, lensRim(swell))
+		} else {
+			lens.Background(solidRaised(t)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.12))
+		}
 		for i, name := range labels {
-			item := parts.Segment(i).Size(width, tahoe.TextSize(c, 24)).Shrink(0).Center().Radius(999)
-			dir := float32(1)
-			if c.Direction() == ui.RightToLeft {
-				dir = -1
-			}
-			drag := behaviors.TrackDrag(c, item, "solid-drag", 0, false, behaviors.TrackDragOptions{Min: -float32(len(labels)) * width, Max: float32(len(labels)) * width})
-			if drag.Released && drag.WasDrag {
-				*selected = min(len(labels)-1, max(0, i+int(math.Round(float64(dir*drag.Pos/width)))))
-			}
-			if i == *selected {
-				item.Background(solidRaised(t)).Border(1, t.Border)
-			}
-			item.Children(func() { ui.Text(c, name).FontSize(size).FontWeight(600).NoWrap() })
+			checked := i == *selected
+			items[i].Checked(checked).Children(func() {
+				distance := absf(float32(visualIndex(i))*width-*displayed) / width
+				scale := 1 + magnify*swell*max(0, 1-distance)
+				text := ui.Text(c, name).FontSize(size * scale).FontWeight(500).NoWrap()
+				if checked {
+					text.FontWeight(600)
+				} else if translucent {
+					current.onBackdrop(c, text, true)
+				} else if !prefs.HighContrast {
+					text.TextColor(t.TextMuted)
+				}
+			})
 		}
 	})
+	return *selected != before
 }
 
 const switchWidth = 48

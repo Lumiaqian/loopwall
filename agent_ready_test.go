@@ -27,7 +27,7 @@ func TestUITestPilotAgentReadyViews(t *testing.T) {
 		{
 			section: sectionLibrary,
 			opts: uitest.AuditOptions{
-				RequiredInteractive: []string{"导入视频", "搜索资料库", "全部", "预览 " + media(idOne).Name},
+				RequiredInteractive: []string{"导入视频", "搜索资料库", "全部", "轮播中", "未轮播", "预览 " + media(idOne).Name},
 				RequireFocusable:    true,
 			},
 		},
@@ -59,6 +59,9 @@ func TestUITestPilotAgentReadyViews(t *testing.T) {
 			tt := ui.NewTester(a.view, 960, 720)
 			uitest.AssertAgentReady(t, tt, tc.opts)
 			uitest.AssertThemeParity(t, tt, tc.opts)
+			if tc.section == sectionLibrary {
+				uitest.AssertDirectionParity(t, tt, tc.opts)
+			}
 		})
 	}
 }
