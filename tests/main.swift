@@ -11,13 +11,14 @@ func close(_ lhs: Double, _ rhs: Double) -> Bool {
 let config = try JSONDecoder().decode(LibraryConfig.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))).validated()
 try JSONEncoder().encode(config).write(to: URL(fileURLWithPath: CommandLine.arguments[2]), options: .atomic)
 let items = config.media
+let playableItems = PlayablePlaylist(items)
 var rule = config.playlist
-var a = PlaylistTimeline.initial(key: "display-A", index: 0, displayCount: 2, items: items, rule: rule)!
-let b = PlaylistTimeline.initial(key: "display-B", index: 1, displayCount: 2, items: items, rule: rule)!
+var a = PlaylistTimeline.initial(key: "display-A", index: 0, displayCount: 2, items: playableItems, rule: rule)!
+let b = PlaylistTimeline.initial(key: "display-B", index: 1, displayCount: 2, items: playableItems, rule: rule)!
 require(a.videoID == items[0].id && b.videoID == items[1].id && close(b.positionSeconds, 61.5), "even initial staggering")
-PlaylistTimeline.advance(&a, seconds: 6.99, items: items, rule: rule)
+PlaylistTimeline.advance(&a, seconds: 6.99, items: playableItems, rule: rule)
 require(a.videoID == items[0].id, "must not switch when decoder has read ahead")
-PlaylistTimeline.advance(&a, seconds: 0.01, items: items, rule: rule)
+PlaylistTimeline.advance(&a, seconds: 0.01, items: playableItems, rule: rule)
 require(a.videoID == items[1].id && close(a.positionSeconds, 0), "switch on presentation boundary")
 require(close(b.positionSeconds, 61.5), "display-A must not modify display-B")
 let saved = try JSONEncoder().encode(b)
@@ -25,26 +26,28 @@ let restored = try JSONDecoder().decode(DisplayProgress.self, from: saved)
 require(restored == b, "stable display progress round trip")
 rule.advanceMode = "duration"
 a = DisplayProgress(displayKey: "display-A", videoID: items[0].id)
-PlaylistTimeline.advance(&a, seconds: 59, items: items, rule: rule)
+PlaylistTimeline.advance(&a, seconds: 59, items: playableItems, rule: rule)
 require(a.videoID == items[0].id && close(a.positionSeconds, 3) && close(a.itemElapsedSeconds, 59), "short video loops until dwell deadline")
-PlaylistTimeline.advance(&a, seconds: 1, items: items, rule: rule)
+PlaylistTimeline.advance(&a, seconds: 1, items: playableItems, rule: rule)
 require(a.videoID == items[1].id && close(a.positionSeconds, 0), "short video deadline")
-PlaylistTimeline.advance(&a, seconds: 60, items: items, rule: rule)
+PlaylistTimeline.advance(&a, seconds: 60, items: playableItems, rule: rule)
 require(a.videoID == items[2].id, "long video cut at deadline")
 a = b
-PlaylistTimeline.reconcile(&a, oldOrder: rule.videoIDs, items: items, resetElapsed: true)
+PlaylistTimeline.reconcile(&a, oldOrder: rule.videoIDs, items: playableItems, resetElapsed: true)
 require(close(a.positionSeconds, b.positionSeconds) && a.itemElapsedSeconds == 0, "rule edit preserves position and resets dwell")
-PlaylistTimeline.reconcile(&a, oldOrder: rule.videoIDs, items: [items[0], items[2]], resetElapsed: false)
+PlaylistTimeline.reconcile(&a, oldOrder: rule.videoIDs, items: PlayablePlaylist([items[0], items[2]]), resetElapsed: false)
 require(a.videoID == items[2].id, "removed or bad item skips to next ordered item")
 let held = a
-PlaylistTimeline.reconcile(&a, oldOrder: rule.videoIDs, items: [], resetElapsed: false)
-PlaylistTimeline.advance(&a, seconds: 20, items: [], rule: rule)
+PlaylistTimeline.reconcile(&a, oldOrder: rule.videoIDs, items: PlayablePlaylist(), resetElapsed: false)
+PlaylistTimeline.advance(&a, seconds: 20, items: PlayablePlaylist(), rule: rule)
 require(a == held, "empty list holds final position")
+PlaylistTimeline.reconcile(&a, oldOrder: rule.videoIDs, items: PlayablePlaylist([items[1], items[0]]), resetElapsed: false)
+require(a.videoID == items[0].id && a.positionSeconds == 0, "removed last item wraps in old order")
 a = DisplayProgress(displayKey: "one", videoID: items[0].id)
-require(PlaylistTimeline.advance(&a, seconds: 60, items: [items[0]], rule: rule), "single video dwell boundary must restart its item")
+require(PlaylistTimeline.advance(&a, seconds: 60, items: PlayablePlaylist([items[0]]), rule: rule), "single video dwell boundary must restart its item")
 require(a.positionSeconds == 0, "single video position")
 rule.advanceMode = "end"
-PlaylistTimeline.advance(&a, seconds: 100_000_000, items: items, rule: rule)
+PlaylistTimeline.advance(&a, seconds: 100_000_000, items: playableItems, rule: rule)
 require(a.positionSeconds.isFinite, "large deltas are bounded")
 var bad = config; bad.playlist.intervalSeconds = 0
 require((try? bad.validated()) == nil, "invalid interval rejected")
@@ -130,15 +133,16 @@ let pins = config.playlist.pins ?? [:]
 require(pins["display-A"] == items[2].id && pins["display-B"] == nil, "pins decode from the Go configuration")
 let anyUsable: (String) -> Bool = { _ in true }
 func displayItems(_ key: String, usable: (String) -> Bool) -> [MediaEntry] {
-    config.playlist.items(for: key, media: items, playlist: items, usable: usable)
+    config.playlist.items(for: key, playlist: playableItems) { usable($0) ? playableItems.entry(for: $0) : nil }.entries
 }
 require(displayItems("display-A", usable: anyUsable).map(\.id) == [items[2].id], "pinned display plays its video only")
 require(displayItems("display-B", usable: anyUsable) == items, "unpinned display plays the playlist")
 require(displayItems("display-A", usable: { $0 != items[2].id }) == items, "an unusable pin falls back to the playlist")
 var pinned = DisplayProgress(displayKey: "display-A", videoID: items[0].id, positionSeconds: 3, itemElapsedSeconds: 3)
-PlaylistTimeline.reconcile(&pinned, oldOrder: config.playlist.videoIDs, items: [items[2]], resetElapsed: false)
+let pinnedItems = PlayablePlaylist([items[2]])
+PlaylistTimeline.reconcile(&pinned, oldOrder: config.playlist.videoIDs, items: pinnedItems, resetElapsed: false)
 require(pinned.videoID == items[2].id && pinned.positionSeconds == 0, "pinning moves a display to the start of its video")
-PlaylistTimeline.advance(&pinned, seconds: 25, items: [items[2]], rule: config.playlist)
+PlaylistTimeline.advance(&pinned, seconds: 25, items: pinnedItems, rule: config.playlist)
 require(pinned.videoID == items[2].id && close(pinned.positionSeconds, 5), "a pinned video loops")
 var badPins = config
 badPins.playlist.pins = ["display-A": "44444444-4444-4444-8444-444444444444"]
@@ -176,7 +180,7 @@ func leaderTick(
     leaderID: Int = 1,
 ) -> PlaylistTick.LeaderOutcome {
     PlaylistTick.leaderStep(
-        progress: &progress, playable: playable, rule: tickRule,
+        progress: &progress, playable: PlayablePlaylist(playable), rule: tickRule,
         leader: sample.map { PlaylistTick.Leader(id: leaderID, sample: $0) }, state: &state, urlFor: tickURL,
     )
 }
@@ -405,9 +409,9 @@ for (step, order) in [[1, 0], [0, 1, 2], [1, 0]].enumerated() {
     let folder = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
     let data = try Data(contentsOf: folder.appendingPathComponent("theme-\(step).json"))
     let theme = try JSONDecoder().decode(LibraryConfig.self, from: data).validated()
-    let queue = theme.playlist.orderedItems { id in theme.media.first { $0.id == id } }
+    let queue = PlayablePlaylist(theme.playlist.orderedItems { id in theme.media.first { $0.id == id } })
     for display in ["display-A", "display-B"] {
-        let playable = theme.playlist.items(for: display, media: theme.media, playlist: queue, usable: { _ in true })
-        require(playable == (display == "display-A" ? [items[2]] : order.map { items[$0] }), "theme switch playback order")
+        let playable = theme.playlist.items(for: display, playlist: queue) { id in theme.media.first { $0.id == id } }
+        require(playable.entries == (display == "display-A" ? [items[2]] : order.map { items[$0] }), "theme switch playback order")
     }
 }
