@@ -2,11 +2,11 @@ package main
 
 import (
 	"fmt"
-	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"slices"
 	"strings"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -125,8 +125,8 @@ func (a *application) libraryView(c *ui.Context) {
 
 func (a *application) libraryToolbar(c *ui.Context) {
 	t := c.Theme()
-	ui.Row(c).Gap(12).AlignItems(ui.Center).FillWidth().Children(func() {
-		current.fillContent(c, ui.Row(c).Grow(1).MinWidth(140).Height(34).Padding(0, 12).Gap(8).AlignItems(ui.Center).Radius(999)).
+	ui.Row(c.Key("library-toolbar")).Gap(12).AlignItems(ui.Center).FillWidth().Children(func() {
+		current.fillContent(c, ui.Row(c).Grow(1).MinWidth(140).Height(tahoe.TextSize(c, segmentTrackHeight)).Padding(0, 12).Gap(8).AlignItems(ui.Center).Radius(999)).
 			Children(func() {
 				drawIcon(c, iconSearch, 14, t.TextMuted)
 				in := ui.TextInputBase(c, &a.libraryQuery).Search().Grow(1).MinWidth(0).

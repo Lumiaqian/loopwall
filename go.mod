@@ -3,10 +3,10 @@ module github.com/Lumiaqian/loopwall
 go 1.27.4
 
 require (
-	github.com/Lumiaqian/mygo-ui-sdk v0.3.1
+	github.com/Lumiaqian/mygo-ui-sdk v0.3.2
 	github.com/bwesterb/go-ristretto v1.2.3
 	github.com/cloudflare/circl v1.6.3
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 	golang.org/x/sys v0.48.0
 )
 
