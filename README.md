@@ -142,7 +142,7 @@ Go 主应用负责 UI、主题与配置写入，Swift 扩展与原生模块负�
 
 ## 🛠 本地开发与自动化发版
 
-已验证工具链：**Go `1.27`**（`go.mod` `1.27.4`）、**Xcode `27.0`**、**MyGO `v0.11.1`**、**`mygo-ui-sdk v0.3.1`**（需先安装 Xcode 命令行工具并完成首次启动配置；格式与静态检查依赖 Homebrew 的 `swiftformat` 与 `swiftlint`）。
+已验证工具链：**Go `1.27`**（`go.mod` `1.27.4`）、**Xcode `27.0`**、**MyGO `v0.11.1`**、**`mygo-ui-sdk v0.3.2`**（需先安装 Xcode 命令行工具并完成首次启动配置；格式与静态检查依赖 Homebrew 的 `swiftformat` 与 `swiftlint`）。
 
 ### 本地常用命令
 ```sh
