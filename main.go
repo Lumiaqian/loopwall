@@ -41,6 +41,7 @@ type application struct {
 	window         *mygo.Window
 	section        string
 	grid           ui.GridState
+	library        libraryViewData
 	selected       string
 	rename         string
 	renameHandle   ui.Handle
@@ -235,7 +236,7 @@ func (app *application) finishLibraryLoad(config catalog.Config, err error, migr
 		mygo.App.Quit()
 		return
 	}
-	app.config = config
+	app.setConfig(config)
 	app.libraryReady = true
 	app.interval = strconv.Itoa(app.config.Playlist.IntervalSeconds)
 	app.prefs = loadPrefs()
@@ -345,6 +346,11 @@ func cloneConfig(c catalog.Config) catalog.Config {
 	return c
 }
 
+func (a *application) setConfig(config catalog.Config) {
+	a.config = config
+	a.library = libraryViewData{}
+}
+
 // update applies edit to a copy of the configuration, saves the copy and
 // only then makes it the app's: a save that fails leaves memory as the disk
 // still is.
@@ -354,7 +360,7 @@ func (a *application) update(edit func(*catalog.Config)) error {
 	if err := saveCatalog(a.root, &next); err != nil {
 		return err
 	}
-	a.config = next
+	a.setConfig(next)
 	return nil
 }
 

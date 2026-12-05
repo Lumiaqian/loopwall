@@ -22,7 +22,7 @@ func TestFilterLibraryMedia(t *testing.T) {
 	m3.Name = "Night City"
 
 	all := []catalog.MediaEntry{m1, m2, m3}
-	playlist := []string{idOne, idThree}
+	playlist := map[string]int{idOne: 1, idThree: 2}
 
 	if got := filterLibraryMedia(all, playlist, "", libraryFilterAll); len(got) != 3 {
 		t.Fatalf("all filter len = %d", len(got))
@@ -38,6 +38,29 @@ func TestFilterLibraryMedia(t *testing.T) {
 	}
 	if got := filterLibraryMedia(all, playlist, "4k", libraryFilterAll); len(got) != 1 || got[0].ID != idOne {
 		t.Fatalf("query 4k = %+v", got)
+	}
+}
+
+func TestLibrarySearchRefreshesAfterCatalogChange(t *testing.T) {
+	cfg := catalog.Default()
+	m := media(idOne)
+	m.Name = "Forest"
+	cfg.Media = []catalog.MediaEntry{m}
+	a := &application{root: t.TempDir(), config: cfg, libraryQuery: "forest", libraryFilter: libraryFilterInPlaylist}
+	if got := a.libraryData().filtered; len(got) != 0 {
+		t.Fatalf("before adding to playlist = %v", got)
+	}
+	if err := a.update(func(c *catalog.Config) { c.Playlist.VideoIDs = []string{idOne} }); err != nil {
+		t.Fatal(err)
+	}
+	if data := a.libraryData(); len(data.filtered) != 1 || data.order[idOne] != 1 {
+		t.Fatalf("after adding to playlist = %+v", data)
+	}
+	if err := a.update(func(c *catalog.Config) { c.Media[0].Name = "Ocean" }); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.libraryData().filtered; len(got) != 0 {
+		t.Fatalf("after rename = %v", got)
 	}
 }
 

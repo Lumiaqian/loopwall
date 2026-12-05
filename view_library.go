@@ -16,30 +16,51 @@ const (
 	libraryFilterNotInPlaylist
 )
 
-func filterLibraryMedia(media []catalog.MediaEntry, playlistIDs []string, query string, filter int) []catalog.MediaEntry {
+// The catalog changes only when a configuration becomes current. Reuse its
+// playlist order and the current search result across rebuilds of the view.
+type libraryViewData struct {
+	order    map[string]int
+	filtered []catalog.MediaEntry
+	query    string
+	filter   int
+}
+
+func (a *application) libraryData() libraryViewData {
+	data := &a.library
+	if data.order == nil {
+		data.order = make(map[string]int, len(a.config.Playlist.VideoIDs))
+		for i, id := range a.config.Playlist.VideoIDs {
+			data.order[id] = i + 1
+		}
+	} else if data.query == a.libraryQuery && data.filter == a.libraryFilter {
+		return *data
+	}
+	data.query = a.libraryQuery
+	data.filter = a.libraryFilter
+	data.filtered = filterLibraryMedia(a.config.Media, data.order, data.query, data.filter)
+	return *data
+}
+
+func filterLibraryMedia(media []catalog.MediaEntry, playlistOrder map[string]int, query string, filter int) []catalog.MediaEntry {
 	q := strings.ToLower(strings.TrimSpace(query))
 	if q == "" && filter == libraryFilterAll {
 		return media
 	}
 	var out []catalog.MediaEntry
 	for _, m := range media {
-		inList := slices.Contains(playlistIDs, m.ID)
 		switch filter {
 		case libraryFilterInPlaylist:
-			if !inList {
+			if playlistOrder[m.ID] == 0 {
 				continue
 			}
 		case libraryFilterNotInPlaylist:
-			if inList {
+			if playlistOrder[m.ID] != 0 {
 				continue
 			}
 		}
-		if q != "" {
-			nameMatch := strings.Contains(strings.ToLower(m.Name), q)
-			resMatch := strings.Contains(strings.ToLower(resolution(m.Width, m.Height)), q)
-			if !nameMatch && !resMatch {
-				continue
-			}
+		if q != "" && !strings.Contains(strings.ToLower(m.Name), q) &&
+			!strings.Contains(strings.ToLower(resolution(m.Width, m.Height)), q) {
+			continue
 		}
 		out = append(out, m)
 	}
@@ -47,12 +68,10 @@ func filterLibraryMedia(media []catalog.MediaEntry, playlistIDs []string, query 
 }
 
 func (a *application) libraryView(c *ui.Context) {
-	inList := 0
+	data := a.libraryData()
+	inList := len(data.order)
 	var totalBytes int64
 	for _, m := range a.config.Media {
-		if slices.Contains(a.config.Playlist.VideoIDs, m.ID) {
-			inList++
-		}
 		totalBytes += a.mediaSize(m)
 	}
 	subtitle := fmt.Sprintf("%d 个视频 · %d 个在轮播中 · 原画质，静音播放", len(a.config.Media), inList)
@@ -77,7 +96,7 @@ func (a *application) libraryView(c *ui.Context) {
 	}, func(top float32) {
 		showImport := a.importing && a.importTotal > 0
 		showGuide := len(a.config.Media) > 0 && len(a.displays) > 0 && !a.anyDisplayActive()
-		filtered := filterLibraryMedia(a.config.Media, a.config.Playlist.VideoIDs, a.libraryQuery, a.libraryFilter)
+		filtered := data.filtered
 		if len(a.config.Media) == 0 {
 			empty := func() {
 				emptyState(c, iconFilm, "还没有视频", "把视频或文件夹拖到这里，或点下方按钮导入。支持 MP4、MOV、M4V，原画质复制，不重新编码。", func() {
@@ -117,7 +136,8 @@ func (a *application) libraryView(c *ui.Context) {
 			a.grid.Key = func(i int) any { return filtered[i].ID }
 			a.grid.Label = func(i int) string { return filtered[i].Name }
 			ui.GridView(c, &a.grid, len(filtered), 220, 214, func(i int) {
-				a.mediaCard(c, filtered[i])
+				m := filtered[i]
+				a.mediaCard(c, m, data.order[m.ID])
 			}).Gap(18).Grow(1).MinHeight(0).FillWidth().Padding(8, 24, 24, 24)
 		})
 	})
@@ -167,10 +187,9 @@ func (a *application) importProgressBanner(c *ui.Context) {
 	})
 }
 
-func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry) {
+func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry, order int) {
 	t := c.Theme()
-	order := slices.Index(a.config.Playlist.VideoIDs, m.ID)
-	inPlaylist := order >= 0
+	inPlaylist := order != 0
 	card := ui.Column(c).Grow(1).Gap(8).ContextMenu(func(menu *ui.Menu) {
 		a.mediaMenu(menu, m, inPlaylist)
 	})
@@ -201,7 +220,7 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry) {
 				})
 			}
 			if inPlaylist {
-				playlistBadge(c, fmt.Sprintf("#%d 轮播", order+1)).Absolute().Top(8).Left(8)
+				playlistBadge(c, fmt.Sprintf("#%d 轮播", order)).Absolute().Top(8).Left(8)
 			}
 			if playing := a.playingOn(m.ID); len(playing) > 0 {
 				mediaSurface(c, ui.Row(c).PassThrough().Gap(5).AlignItems(ui.Center).Padding(3, 9).Radius(999)).
