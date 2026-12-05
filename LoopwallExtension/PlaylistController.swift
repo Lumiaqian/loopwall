@@ -44,18 +44,23 @@ final class PlaylistController: @unchecked Sendable {
     }
     /// Built in `reloadOnQueue` and refreshed by `refreshIndex`; the tick never stats files.
     private var index = MediaIndex()
-    private var items: [MediaEntry] {
-        config.playlist.orderedItems { id in usable(id) ? index.entry(for: id) : nil }
+    private var playlist = PlayablePlaylist()
+
+    private func playableEntry(_ id: String) -> MediaEntry? {
+        guard !rejected.contains(id), index.url(for: id) != nil else { return nil }
+        return index.entry(for: id)
     }
-    private func usable(_ id: String) -> Bool {
-        !rejected.contains(id) && index.url(for: id) != nil
+    private func rebuildPlaylist() {
+        playlist = PlayablePlaylist(config.playlist.orderedItems(playableEntry))
     }
     private func refreshIndex() {
-        index.refresh(now: Date()) { VideoLibrary.shared.availableURL(for: $0) }
+        if index.refresh(now: Date(), urlFor: { VideoLibrary.shared.availableURL(for: $0) }) {
+            rebuildPlaylist()
+        }
     }
     /// What display `key` plays: its pinned video, or the playlist.
-    private func items(for key: String) -> [MediaEntry] {
-        config.playlist.items(for: key, media: config.media, playlist: items, usable: usable)
+    private func items(for key: String) -> PlayablePlaylist {
+        config.playlist.items(for: key, playlist: playlist, resolve: playableEntry)
     }
 
     func start() {
@@ -86,6 +91,7 @@ final class PlaylistController: @unchecked Sendable {
     }
     private func reject(_ id: String, message: String) {
         guard rejected.insert(id).inserted else { return }
+        rebuildPlaylist()
         errors.append("无法解码：\(index.entry(for: id)?.name ?? id)（\(message)）")
         extensionLog("[Playlist] Rejected media \(id): \(message)")
     }
@@ -93,8 +99,7 @@ final class PlaylistController: @unchecked Sendable {
     /// Previews use the first item and never create or advance a display session.
     func selection(displayID: UInt32, preview: Bool) -> DisplayProgress? {
         queue.sync {
-            let playable = items
-            guard !preview else { return playable.first.map { DisplayProgress(displayKey: "preview", videoID: $0.id) } }
+            guard !preview else { return playlist.entries.first.map { DisplayProgress(displayKey: "preview", videoID: $0.id) } }
             if displayKeys[displayID] == nil {
                 refreshDisplays()
             }
@@ -108,6 +113,7 @@ final class PlaylistController: @unchecked Sendable {
         config = VideoLibrary.shared.config
         index = MediaIndex(media: config.media, now: Date()) { VideoLibrary.shared.availableURL(for: $0) }
         rejected.removeAll(); errors.removeAll()
+        rebuildPlaylist()
         let signature = "\(config.playlist.advanceMode):\(config.playlist.intervalSeconds)"
         let ruleChanged = persistedRule.map { $0 != signature } ?? (old.playlist.advanceMode != config.playlist.advanceMode || old.playlist.intervalSeconds != config.playlist.intervalSeconds)
         persistedRule = signature
@@ -136,7 +142,7 @@ final class PlaylistController: @unchecked Sendable {
             }
         }
     }
-    private func ensureSession(key: String, items: [MediaEntry]) {
+    private func ensureSession(key: String, items: PlayablePlaylist) {
         guard sessions[key] == nil else { return }
         // Order comes from the system's current active display list, not names.
         var count: UInt32 = 0
@@ -165,13 +171,13 @@ final class PlaylistController: @unchecked Sendable {
             PowerMonitor.refresh() // posts only when the conditions changed
         }
         let state = PlaybackStore.snapshot
-        let playlist = items
+        let previewPlaylist = playlist
         var tally = TickTally()
         let grouped = Dictionary(grouping: state.surfaces.filter { $0.value.role == .desktop }, by: { displayKeys[$0.key.displayID] ?? "" })
         for (key, surfaces) in grouped where !key.isEmpty {
             tickDisplay(key: key, surfaces: surfaces, state: state, tally: &tally)
         }
-        refreshPreviews(playlist: playlist, open: &tally.open)
+        refreshPreviews(playlist: previewPlaylist, open: &tally.open)
         applied = applied.filter { tally.seenRenderers.contains($0.key) }
         activeKeys = tally.active; lastOpenIDs = tally.open
         powerSavingActive = state.pausedForPower
@@ -216,7 +222,7 @@ final class PlaylistController: @unchecked Sendable {
         surfaces: [(key: SurfaceKey, value: Surface)],
         state: PlaybackState,
         progress: inout DisplayProgress,
-        playable: inout [MediaEntry],
+        playable: inout PlayablePlaylist,
         tally: inout TickTally,
     ) -> Bool {
         let registry = SurfaceRegistry.shared
@@ -254,7 +260,7 @@ final class PlaylistController: @unchecked Sendable {
         key: String,
         entry: (key: SurfaceKey, value: Surface),
         state: PlaybackState,
-        playable: [MediaEntry],
+        playable: PlayablePlaylist,
         crossedBoundary: Bool,
         tally: inout TickTally,
     ) {
@@ -293,14 +299,14 @@ final class PlaylistController: @unchecked Sendable {
     }
 
     /// Previews follow the playlist's first item.
-    private func refreshPreviews(playlist: [MediaEntry], open: inout Set<String>) {
+    private func refreshPreviews(playlist: PlayablePlaylist, open: inout Set<String>) {
         for surfaceKey in SurfaceRegistry.shared.surfaceKeys {
             guard let surface = SurfaceRegistry.shared.surface(for: surfaceKey), surface.isPreview, let renderer = surface.renderer else { continue }
             for url in renderer.clockSample().openURLs {
                 open.insert(url.deletingLastPathComponent().lastPathComponent)
             }
             // Keep previews current after edits, without creating any persistent session.
-            if let first = playlist.first, let url = index.url(for: first.id) {
+            if let first = playlist.entries.first, let url = index.url(for: first.id) {
                 renderer.play(url, at: 0)
             } else {
                 renderer.apply(.paused)
@@ -336,7 +342,7 @@ final class PlaylistController: @unchecked Sendable {
 
     private func runtimeErrors() -> [String] {
         var lines = errors
-        if items.isEmpty {
+        if playlist.isEmpty {
             lines.append("播放列表为空或没有可播放的视频，保留末帧")
         }
         if let line = PlaylistCadence.unverifiedCallerError(count: CallerValidation.unverifiedCount) {

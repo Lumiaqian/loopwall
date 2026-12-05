@@ -73,7 +73,7 @@ nonisolated enum PlaylistTick {
     /// `progress` must already be reconciled against `playable`.
     static func leaderStep(
         progress: inout DisplayProgress,
-        playable: [MediaEntry],
+        playable: PlayablePlaylist,
         rule: PlaylistSpec,
         leader: Leader?,
         state: inout LeaderState,
@@ -104,7 +104,7 @@ nonisolated enum PlaylistTick {
             state.clock = nil
             return outcome
         }
-        let mediaDuration = playable.first { $0.id == progress.videoID }?.durationSeconds ?? 1
+        let mediaDuration = playable.entry(for: progress.videoID)?.durationSeconds ?? 1
         let actual = sample.seconds.truncatingRemainder(dividingBy: mediaDuration)
         let distance = abs(actual - progress.positionSeconds)
         if state.leaderID != leader.id, min(distance, mediaDuration - distance) > 0.25 {
