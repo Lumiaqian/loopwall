@@ -31,7 +31,7 @@ func TestPrefsTheme(t *testing.T) {
 
 func TestLookFor(t *testing.T) {
 	for key, want := range map[string]string{"": "标准", "none": "无", "max": "极致", "unknown": "标准"} {
-		if got := lookFor(key).label; got != want {
+		if got := lookFor(key).label(); got != want {
 			t.Errorf("lookFor(%q) = %s, want %s", key, got, want)
 		}
 	}
@@ -161,13 +161,13 @@ func TestRetrySharedPreferences(t *testing.T) {
 	if server.Port() != 0 {
 		t.Fatal("server still active")
 	}
-	if a.shareSaveError == "" {
+	if a.shareSaveError == nil {
 		t.Fatal("missing persistence warning")
 	}
 	saved := prefs{Share: true, ShareLegacy: true}
 	writePrefs = func(p prefs) error { saved = p; return nil }
 	a.saveShareSettings()
-	if a.shareSaveError != "" || saved.Share || saved.ShareLegacy {
+	if a.shareSaveError != nil || saved.Share || saved.ShareLegacy {
 		t.Fatal("privacy settings retry failed")
 	}
 }

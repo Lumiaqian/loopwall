@@ -12,6 +12,7 @@ import (
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/internal/platform"
+	"github.com/Lumiaqian/loopwall/locales"
 )
 
 // WallpaperAgent sometimes stops serving the extension: after the extension
@@ -69,7 +70,7 @@ func (a *application) observeWallpaper(r catalog.Runtime, stuckSignals int64, no
 		// Ported from upstream Phosphene c6e8118: act only with the
 		// extension's own fresh stamp.
 		if recentRecoveryStamp(a.root, now) {
-			a.repairWallpaper("壁纸扩展报告墙纸服务卡住，已自动重建", now)
+			a.repairWallpaper(locales.WallpaperAutoRepaired(), now)
 		} else {
 			log.Printf("recovery: ignoring a stuck signal without a fresh extension stamp")
 		}
@@ -112,7 +113,7 @@ func (a *application) repairWallpaper(message string, now time.Time) {
 	}
 	a.repairedAt, a.stallSince = now, time.Time{}
 	if err := restartAgent(); err != nil {
-		a.status = "重建墙纸服务失败：" + err.Error()
+		a.status = locales.RestartWallpaperFailed(problemText(err))
 		return
 	}
 	a.status = message

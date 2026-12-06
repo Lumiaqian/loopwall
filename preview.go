@@ -1,12 +1,12 @@
 package main
 
 import (
-	"fmt"
-	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"sync"
 	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/loopwall/locales"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
@@ -48,7 +48,7 @@ type previewSession struct {
 	ctrl        previewPlayer
 	thumb       *ui.Bitmap
 	openedAt    time.Time
-	openErr     string
+	openErr     error
 	timedOut    bool
 	scrubbing   bool
 	sliderRef   ui.Handle
@@ -78,18 +78,16 @@ func (s *previewSession) open(m catalog.MediaEntry) {
 	}
 	s.media = m
 	s.openedAt = time.Time{}
-	s.openErr = ""
+	s.openErr = nil
 	s.timedOut = false
 	s.scrubbing = false
 	if s.app != nil {
 		s.thumb = s.app.thumb(m.ID)
 	}
-	if s.setTitle != nil {
-		s.setTitle(m.Name + " · 预览")
-	}
+	s.refreshTitle()
 	ctrl, player, err := openPreviewVideo(catalog.VideoPath(s.appRoot(), m))
 	if err != nil {
-		s.openErr = err.Error()
+		s.openErr = err
 		if s.invalidate != nil {
 			s.invalidate()
 		}
@@ -116,6 +114,12 @@ func (s *previewSession) open(m catalog.MediaEntry) {
 	}
 }
 
+func (s *previewSession) refreshTitle() {
+	if s.setTitle != nil {
+		s.setTitle(locales.PreviewTitle(s.media.Name))
+	}
+}
+
 func (s *previewSession) appRoot() string {
 	if s.app == nil {
 		return ""
@@ -139,7 +143,7 @@ func (s *previewSession) step(delta int) {
 }
 
 func (s *previewSession) togglePlay() {
-	if s.ctrl == nil || !s.ctrl.Ready() || s.openErr != "" || s.ctrl.Err() != nil {
+	if s.ctrl == nil || !s.ctrl.Ready() || s.openErr != nil || s.ctrl.Err() != nil {
 		return
 	}
 	if s.ctrl.Playing() {
@@ -169,7 +173,7 @@ func (a *application) startPreview(m catalog.MediaEntry) {
 	}
 	sess := &previewSession{app: a}
 	w := mygo.NewWindow(mygo.WindowOptions{
-		Title:   m.Name + " · 预览",
+		Title:   locales.PreviewTitle(m.Name),
 		Width:   960,
 		Height:  580,
 		Content: ui.View(sess.view),
@@ -179,7 +183,13 @@ func (a *application) startPreview(m catalog.MediaEntry) {
 	sess.invalidate = w.Invalidate
 	a.previewWindow = w
 	sess.open(m)
+	stopLocaleListener := mygo.App.OnLocaleChanged(func(string) {
+		if !w.IsDestroyed() {
+			sess.refreshTitle()
+		}
+	})
 	w.OnClosed(func() {
+		stopLocaleListener()
 		sess.stop()
 		if sess.ctrl != nil {
 			sess.ctrl.Close()
@@ -219,11 +229,11 @@ func (s *previewSession) view(c *ui.Context) {
 		buffering = s.ctrl.Buffering()
 		playing = s.ctrl.Playing()
 	}
-	errMsg := s.openErr
-	if errMsg == "" && pErr != nil {
-		errMsg = pErr.Error()
+	previewErr := s.openErr
+	if previewErr == nil {
+		previewErr = pErr
 	}
-	hasErr := errMsg != ""
+	hasErr := previewErr != nil
 	if ready || hasErr {
 		s.stop()
 	} else if !s.timedOut {
@@ -258,15 +268,15 @@ func (s *previewSession) view(c *ui.Context) {
 
 		switch {
 		case hasErr:
-			s.statusCard(c, "无法播放视频", errMsg, true)
+			s.statusCard(c, locales.PreviewFailed(), problemText(previewErr), true)
 		case !ready && s.timedOut:
-			s.statusCard(c, "视频加载超时", "文件可能损坏或编码不受支持", true)
+			s.statusCard(c, locales.PreviewTimedOut(), locales.PreviewCodecs(), true)
 		case !ready || buffering:
 			overlay(ui.Box(c)).PassThrough().Center().Children(func() {
 				mediaSurface(c, ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 16).Radius(999)).
 					Children(func() {
-						ui.Spinner(c).TextColor(ui.RGB(255, 255, 255)).Label("正在加载视频")
-						ui.Text(c, "正在加载视频…").FontSize(tahoe.TextSize(c, 12)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
+						ui.Spinner(c).TextColor(ui.RGB(255, 255, 255)).Label(locales.LoadingVideoLabel())
+						ui.Text(c, locales.LoadingVideo()).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
 					})
 			})
 		}
@@ -287,7 +297,7 @@ func (s *previewSession) statusCard(c *ui.Context, title, detail string, canRetr
 				}
 				if canRetry {
 					b := ui.ButtonBase(c.Key("preview-retry")).Padding(7, 18).Radius(999).
-						Background(ui.RGBA(255, 255, 255, 0.18)).TextColor(white).Label("重试")
+						Background(ui.RGBA(255, 255, 255, 0.18)).TextColor(white).Label(locales.Retry())
 					if b.Pressed() {
 						b.Background(ui.RGBA(255, 255, 255, 0.36))
 					} else if b.Hovered() {
@@ -295,7 +305,7 @@ func (s *previewSession) statusCard(c *ui.Context, title, detail string, canRetr
 					}
 					b.OnClick(func() { s.open(s.media) })
 					b.Children(func() {
-						ui.Text(c, "重试").FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
+						ui.Text(c, locales.Retry()).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
 					})
 				}
 			})
@@ -321,9 +331,9 @@ func (s *previewSession) controlBar(c *ui.Context, hud float32, ready, playing b
 	}
 
 	_, idx, total, canSwitch := previewNeighbor(s.mediaList(), s.media.ID, 0)
-	meta := fmt.Sprintf("%s · %s fps", resolution(s.media.Width, s.media.Height), trimFloat(s.media.FrameRate))
+	meta := locales.VideoFacts(resolution(s.media.Width, s.media.Height), trimFloat(s.media.FrameRate))
 	if total > 1 && idx >= 0 {
-		meta = fmt.Sprintf("%s · %d / %d", meta, idx+1, total)
+		meta = locales.PreviewPosition(meta, idx+1, total)
 	}
 
 	ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Padding(0, 16, 16, 16).Opacity(hud).Children(func() {
@@ -334,8 +344,8 @@ func (s *previewSession) controlBar(c *ui.Context, hud float32, ready, playing b
 				sliderMax = 1
 			}
 			const pad = 7
-			slider := ui.SliderBase(c, &posSec, 0, sliderMax).FillWidth().Height(20).Padding(0, pad).
-				Ref(&s.sliderRef).Label("播放进度").Disabled(s.ctrl == nil || !ready || totalSec <= 0)
+			slider := ui.SliderBase(c.Key("preview-progress"), &posSec, 0, sliderMax).FillWidth().Height(20).Padding(0, pad).
+				Ref(&s.sliderRef).Label(locales.PlaybackProgress()).Disabled(s.ctrl == nil || !ready || totalSec <= 0)
 			if slider.Changed() && s.ctrl != nil {
 				s.ctrl.Seek(time.Duration(posSec * float64(time.Second)))
 			}
@@ -361,14 +371,14 @@ func (s *previewSession) controlBar(c *ui.Context, hud float32, ready, playing b
 			})
 
 			ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				mediaButton(c, iconPrev, "上一个", !canSwitch, func() { s.step(-1) })
-				playIcon, playLabel := iconPlay, "播放"
+				mediaButton(c, "previous", iconPrev, locales.PreviousVideo(), !canSwitch, func() { s.step(-1) })
+				playIcon, playLabel := iconPlay, locales.Play()
 				if playing {
-					playIcon, playLabel = iconPause, "暂停"
+					playIcon, playLabel = iconPause, locales.Pause()
 				}
-				mediaButton(c, playIcon, playLabel, s.ctrl == nil || !ready, s.togglePlay)
-				mediaButton(c, iconNext, "下一个", !canSwitch, func() { s.step(1) })
-				ui.Text(c, fmt.Sprintf("%s / %s", clock(posSec), clock(totalSec))).
+				mediaButton(c, "play-pause", playIcon, playLabel, s.ctrl == nil || !ready, s.togglePlay)
+				mediaButton(c, "next", iconNext, locales.NextVideo(), !canSwitch, func() { s.step(1) })
+				ui.Text(c, locales.DisplayTime(clock(posSec), clock(totalSec))).
 					FontSize(12).FontWeight(600).TextColor(white).Margin(0, 0, 0, 4)
 				ui.Box(c).Grow(1)
 				ui.Text(c, meta).FontSize(tahoe.TextSize(c, 11)).TextColor(muted).SingleLine()
@@ -377,8 +387,8 @@ func (s *previewSession) controlBar(c *ui.Context, hud float32, ready, playing b
 	})
 }
 
-func mediaButton(c *ui.Context, svg *ui.SVG, label string, disabled bool, onClick func()) {
-	b := ui.ButtonBase(c.Key("preview-"+label)).Size(30, 30).Radius(15).Center().
+func mediaButton(c *ui.Context, key string, svg *ui.SVG, label string, disabled bool, onClick func()) {
+	b := ui.ButtonBase(c.Key("preview-"+key)).Size(30, 30).Radius(15).Center().
 		TextColor(ui.RGB(255, 255, 255)).Label(label).Tooltip(label).Disabled(disabled)
 	switch {
 	case b.Pressed():

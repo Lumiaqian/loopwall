@@ -1,0 +1,11 @@
+"openLoopwall" = "Open Loopwall";
+"playlistName" = "Loopwall Playlist";
+"playlistDescription" = "Resumes independently on each display. Edit the playlist in Loopwall.";
+"addVideo" = "Add Video";
+"keepDisplayAwake" = "Loopwall playback while locked and plugged in";
+"surfaceUnavailable" = "Couldn't connect to the wallpaper surface";
+"surfaceCreationFailed" = "Couldn't create the wallpaper surface";
+"decodeFailed" = "Couldn't decode “%1$@”: %2$@";
+"nativeDecodeFailed" = "The system decoder failed.";
+"noPlayableVideos" = "The playlist has no playable videos. Wallpaper is holding the last frame.";
+"unverifiedCallers" = "Unverified connections accepted: %lld. The system interface may have changed.";

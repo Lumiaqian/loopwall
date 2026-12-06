@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/Lumiaqian/mygo-ui-sdk/behaviors"
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
@@ -30,7 +31,7 @@ const segmentTrackHeight = 34
 
 // Keep the SDK's radio and drag behavior with Loopwall's three looks. The
 // pressed radio and the visible lens have separate positions during a gesture.
-func glassSegmented(c *ui.Context, selected *int, label string, labels ...string) bool {
+func glassSegmented(c *ui.Context, key string, selected *int, label string, labels ...string) bool {
 	if len(labels) == 0 {
 		return false
 	}
@@ -63,7 +64,7 @@ func glassSegmented(c *ui.Context, selected *int, label string, labels ...string
 	if prefs.HighContrast {
 		border = t.Border
 	}
-	parts := behaviors.SegmentedGroup(c.Key(label), selected, behaviors.SegmentedGroupOptions{Label: label, Labels: labels})
+	parts := behaviors.SegmentedGroup(c.Key(key), selected, behaviors.SegmentedGroupOptions{Label: label, Labels: labels})
 	track := parts.Track.Size(travel+width+2*inset, height+2*inset).Padding(inset).Radius(999).Background(background).Border(1, border)
 	displayed := ui.Local(track, position, func() float32 { return float32(visualIndex(*selected)) * width })
 	track.Children(func() {
@@ -137,12 +138,12 @@ func glassSegmented(c *ui.Context, selected *int, label string, labels ...string
 
 const switchWidth = 48
 
-func glassSwitch(c *ui.Context, on *bool, label string) bool {
+func glassSwitch(c *ui.Context, key string, on *bool, label string) bool {
 	if current.glass || c.Preferences().ReduceTransparency {
-		return tahoe.Switch(c, label, on, label)
+		return tahoe.Switch(c, key, on, label)
 	}
 	t := c.Theme()
-	track := behaviors.SwitchTrack(c.Key(label), on, behaviors.SwitchTrackOptions{Label: label, Max: switchWidth - 2*3 - 20})
+	track := behaviors.SwitchTrack(c.Key(key), on, behaviors.SwitchTrackOptions{Label: label, Max: switchWidth - 2*3 - 20})
 	track.Switch.AlignItems(ui.Center).Gap(12).Children(func() {
 		ui.Text(c, label).FontSize(tahoe.TextSize(c, 12.5)).Grow(1)
 		ui.Box(c).Size(switchWidth, 26).Radius(13).Background(solidPane(t).Mix(t.Text, 0.32).MixOklab(t.Accent, track.Progress)).Border(1, t.Border).Children(func() {
@@ -176,7 +177,7 @@ func glassNav(c *ui.Context, selected *string, items []navItem) bool {
 		}
 	}
 	nav := behaviors.NavList(c.Key("nav"), &at, len(items), behaviors.NavListOptions{
-		Label: "分区",
+		Label: locales.Navigation(),
 	})
 	nav.Root.Gap(gap).Padding(0, inset)
 	*selected = items[at].id

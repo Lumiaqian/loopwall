@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -9,12 +10,12 @@ import (
 // look is how much Liquid Glass the window shows (prefs.Glass): what the
 // backdrop shows of the wallpaper, and what fills panes and controls.
 type look struct {
-	key, label string
-	about      string
-	glass      bool        // false: a plain background and solid surfaces
-	blur       float32     // how much the backdrop blurs the wallpaper
-	tone, dark float32     // how far the backdrop fades toward the theme's background, light and dark
-	pane       glass.Glass // the glass of the sidebar, the one large pane of glass
+	key          string
+	label, about func() string
+	glass        bool        // false: a plain background and solid surfaces
+	blur         float32     // how much the backdrop blurs the wallpaper
+	tone, dark   float32     // how far the backdrop fades toward the theme's background, light and dark
+	pane         glass.Glass // the glass of the sidebar, the one large pane of glass
 	// The content layer (groups, cards) is no glass, as Apple keeps Liquid
 	// Glass to the controls and navigation floating over content: a
 	// standard material, the backdrop blurred by contentBlur under the
@@ -26,9 +27,9 @@ type look struct {
 // The more glass, the more of the wallpaper the glass has to bend: its
 // refraction shows only over detail.
 var looks = []look{
-	{key: "none", label: "无", about: "纯色背景和面板，最清晰、最省电。"},
-	{key: "", label: "标准", about: "模糊的壁纸作底，侧栏和按钮是玻璃。", glass: true, blur: 32, tone: 0.38, dark: 0.38, pane: glass.Glass{Clarity: 0.3}, content: 0.5},
-	{key: "max", label: "极致", about: "壁纸清晰可见，玻璃边缘的折射最明显。", glass: true, blur: 8, tone: 0.2, dark: 0.42, pane: glass.Glass{Clarity: 0.5}, content: 0.45, contentBlur: 24},
+	{key: "none", label: locales.LookNone, about: locales.LookNoneDetail},
+	{key: "", label: locales.LookStandard, about: locales.LookStandardDetail, glass: true, blur: 32, tone: 0.38, dark: 0.38, pane: glass.Glass{Clarity: 0.3}, content: 0.5},
+	{key: "max", label: locales.LookMax, about: locales.LookMaxDetail, glass: true, blur: 8, tone: 0.2, dark: 0.42, pane: glass.Glass{Clarity: 0.5}, content: 0.45, contentBlur: 24},
 }
 
 // current is the look of the frame being built; view sets it first. The

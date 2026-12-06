@@ -157,7 +157,7 @@ func TestAccentContrast(t *testing.T) {
 		}
 		fg := base.WithAccent(ac.color).AccentText
 		if ratio := contrastRatio(ac.color, fg); ratio < 3.0 {
-			t.Errorf("accent %s (%s) contrast with on-accent is %.2f:1, want >= 3.0:1", ac.key, ac.label, ratio)
+			t.Errorf("accent %s (%s) contrast with on-accent is %.2f:1, want >= 3.0:1", ac.key, ac.label(), ratio)
 		}
 	}
 }

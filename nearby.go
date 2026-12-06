@@ -3,10 +3,11 @@ package main
 import (
 	"errors"
 	"fmt"
-	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/share"
+	"github.com/Lumiaqian/loopwall/locales"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -24,30 +25,30 @@ func (a *application) nearbyBadge() string {
 // pull copies of. Showing it starts looking for them.
 func (a *application) nearbyView(c *ui.Context) {
 	a.browse()
-	pageFrame(c, "附近的 Mac", "从同一网络中开启了共享的 Mac 导入视频，原画质复制到本机", nil, func(top float32) {
+	pageFrame(c, locales.NearbyMacs(), locales.NearbyDetail(), nil, func(top float32) {
 		scrollBody(c, top, 0, func() {
 			s := a.share
 			switch {
 			case s == nil:
-				emptyState(c, iconNearby, "局域网共享不可用", "无法读取共享设置，请重新打开 App。")
+				emptyState(c, iconNearby, locales.SharingUnavailable(), locales.SharingUnavailableDetail())
 			case len(s.peers) == 0 && browseProblem(s.status) != "":
-				detail := "查找附近的 Mac 失败：" + browseProblem(s.status) + "。"
+				detail := locales.NearbySearchErrorDetail(browseProblem(s.status))
 				var action func()
 				if s.status.Denied {
-					detail = "Loopwall 没有本地网络权限，看不到也连不上其他 Mac。\n在「系统设置 → 隐私与安全性 → 本地网络」中打开 Loopwall，然后回到这里。"
+					detail = locales.NetworkPermissionDetail()
 					action = func() { localNetworkButton(c) }
 				}
-				emptyState(c, iconAlert, "无法查找附近的 Mac", detail, action)
+				emptyState(c, iconAlert, locales.NearbySearchFailed(), detail, action)
 			case len(s.peers) == 0:
-				detail := "在另一台 Mac 的 Loopwall 中打开「设置 → 局域网共享」，它就会出现在这里。\n第一次查找时 macOS 会询问是否允许访问本地网络，请选择允许。"
+				detail := locales.NearbySearchDetail()
 				if a.prefs.Share && s.status.Advertised {
-					detail += "\n这台 Mac 在其他 Mac 上显示为「" + s.name + "」。"
+					detail = locales.NearbySearchWhileSharing(detail, s.name)
 				}
-				emptyState(c, iconNearby, "正在查找附近的 Mac…", detail, func() {
+				emptyState(c, iconNearby, locales.NearbySearching(), detail, func() {
 					t := c.Theme()
 					ui.Row(c).Gap(6).AlignItems(ui.Center).TextColor(t.TextMuted).Children(func() {
-						ui.Spinner(c).Label("正在搜索局域网设备")
-						ui.Text(c, "持续扫描局域网中…").FontSize(tahoe.TextSize(c, 12))
+						ui.Spinner(c).Label(locales.ScanningNetworkLabel())
+						ui.Text(c, locales.ScanningNetwork()).FontSize(tahoe.TextSize(c, 12))
 					})
 				})
 			default:
@@ -61,10 +62,6 @@ func (a *application) nearbyView(c *ui.Context) {
 
 // codeFont is the font pairing codes are shown and typed in.
 const codeFont = "SF Mono, Menlo, monospace"
-
-// legacyTypedWarning is what typing six digits is told: the legacy code is
-// no proof of whom it is paired with.
-const legacyTypedWarning = "旧版方式会把当前配对码交给尚未核验身份的对端"
 
 // warnRow is a line of warning on its own.
 func warnRow(c *ui.Context, text string) {
@@ -84,18 +81,18 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 			ui.Box(c).Grow(1)
 			if paired {
 				r := s.remotes[p.Device]
-				glassButton(c, iconRepeat, "刷新", false).Disabled(r != nil && r.loading).OnClick(func() { a.listRemote(p) })
-				glassButton(c, nil, "取消配对", false).OnClick(func() { a.unpairDevice(p.Device) })
+				glassButton(c, "refresh-peer", iconRepeat, locales.Refresh(), false).Disabled(r != nil && r.loading).OnClick(func() { a.listRemote(p) })
+				glassButton(c, "unpair-peer", nil, locales.Unpair(), false).OnClick(func() { a.unpairDevice(p.Device) })
 			}
 		})
 		if sameNameDevices(s.peers)[p.Device] {
-			warnRow(c, "附近有同名的 Mac，请核对配对码后再配对")
+			warnRow(c, locales.DuplicatePeerName())
 		}
 		if paired && !pairing.Verified {
-			warnRow(c, "旧版配对（不安全）：这台 Mac 的身份没有校验过，可能被冒充。建议取消配对，用它显示的新配对码重新配对。")
+			warnRow(c, locales.UnverifiedPairingNotice())
 		}
 		if !paired {
-			glassButton(c, nil, "旧版配对选项", false).OnClick(func() {
+			glassButton(c, "show-legacy-peer", nil, locales.LegacyPairingOptions(), false).OnClick(func() {
 				s.legacyPeer = ""
 				if s.manualPeer == p.Device {
 					s.manualPeer = ""
@@ -104,10 +101,10 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 				}
 			})
 			if s.manualPeer == p.Device {
-				warnRow(c, legacyTypedWarning)
-				glassButton(c, nil, "本次使用旧版六位码", false).OnClick(func() { s.legacyPeer = p.Device })
+				warnRow(c, locales.LegacyPairingWarning())
+				glassButton(c, "allow-legacy-once", nil, locales.UseLegacyCodeOnce(), false).OnClick(func() { s.legacyPeer = p.Device })
 				if s.legacyPeer == p.Device {
-					warnRow(c, "本次将使用旧版方式")
+					warnRow(c, locales.UsingLegacyCode())
 				}
 			}
 			group(c, func() {
@@ -120,13 +117,13 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 				var fbText string
 				ui.Column(c).Gap(10).Padding(12, 14).FillWidth().Children(func() {
 					ui.Column(c).Gap(3).FillWidth().Children(func() {
-						ui.Text(c, "粘贴或输入配对码")
-						ui.Text(c, "在「"+p.Name+"」的「设置 → 局域网共享」查看六位数字，在这里输入后点「配对」。").
-							FontSize(11).TextColor(t.TextMuted).MaxLines(2)
+						ui.Text(c, locales.PasteOrTypeCode())
+						ui.Text(c, locales.PeerPairingInstructions(p.Name)).
+							FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 					})
 					ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-						in := ui.TextInput(c, code).Grow(1).MinWidth(0).Radius(999).Font(codeFont).Label("配对码").
-							Placeholder("输入对方的六位配对码").
+						in := ui.TextInput(c.Key("pairing-code"), code).Grow(1).MinWidth(0).Radius(999).Font(codeFont).Label(locales.PairingCode()).
+							Placeholder(locales.EnterPeerCode()).
 							OnPaste(func(text string) bool {
 								if text == "" {
 									return false
@@ -154,21 +151,21 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 						if clean := sanitizePairingLive(*code); clean != *code {
 							*code = clean
 						}
-						glassButton(c, iconClipboard, "粘贴", false).Disabled(s.pairing[p.Device]).OnClick(func() {
+						glassButton(c, "paste-code", iconClipboard, locales.Paste(), false).Disabled(s.pairing[p.Device]).OnClick(func() {
 							pasted := cleanPairingInput(c.ReadClipboard())
 							if pasted == "" {
-								a.status = "剪贴板没有内容"
+								a.status = locales.ClipboardEmpty()
 								return
 							}
 							*code = pasted
 						})
 						var canSubmit bool
 						fbKind, fbText, canSubmit = pairingInputFeedback(*code)
-						label := "配对"
+						label := locales.Pair()
 						if s.pairing[p.Device] {
-							label = "配对中…"
+							label = locales.Pairing()
 						}
-						glassButtonKey(c, "pair-"+p.Device, iconLink, label, true).
+						glassButton(c, "pair-"+p.Device, iconLink, label, true).
 							Disabled(s.pairing[p.Device] || !canSubmit).OnClick(func() { a.pair(p) })
 					})
 				})
@@ -192,19 +189,19 @@ func (a *application) peerSection(c *ui.Context, p share.Peer) {
 		r := s.remotes[p.Device]
 		switch {
 		case r == nil || (r.err == nil && r.items == nil):
-			current.onBackdrop(c, ui.Text(c, "正在读取对方的资料库…").FontSize(tahoe.TextSize(c, 12)), true)
+			current.onBackdrop(c, ui.Text(c, locales.LoadingPeerLibrary()).FontSize(tahoe.TextSize(c, 12)), true)
 		case r.err != nil:
 			group(c, func() {
-				groupRow(c, "无法读取对方的资料库", friendly(r.err), func() {
+				groupRow(c, locales.PeerLibraryFailed(), friendly(r.err), func() {
 					if errors.Is(r.err, share.ErrNotPaired) || errors.Is(r.err, share.ErrChangedCertificate) {
-						glassButton(c, iconLink, "重新配对", true).OnClick(func() { a.unpairDevice(p.Device) })
+						glassButton(c, "pair-again", iconLink, locales.PairAgain(), true).OnClick(func() { a.unpairDevice(p.Device) })
 					} else {
-						glassButton(c, iconRepeat, "重试", false).OnClick(func() { a.listRemote(p) })
+						glassButton(c, "retry-peer", iconRepeat, locales.Retry(), false).OnClick(func() { a.listRemote(p) })
 					}
 				})
 			})
 		case len(r.items) == 0:
-			current.onBackdrop(c, ui.Text(c, "对方的资料库是空的。").FontSize(tahoe.TextSize(c, 12)), true)
+			current.onBackdrop(c, ui.Text(c, locales.PeerLibraryEmpty()).FontSize(tahoe.TextSize(c, 12)), true)
 		default:
 			ui.Row(c).Wrap().Gap(18).FillWidth().AlignItems(ui.Start).Children(func() {
 				for _, it := range r.items {
@@ -231,39 +228,39 @@ func (a *application) remoteCard(c *ui.Context, p share.Peer, it share.Item) {
 				ui.Box(c).Fill().Center().TextColor(t.TextMuted).Children(func() { drawIcon(c, iconFilm, 28, c.Theme().TextMuted) })
 			}
 			mediaPill(c, clock(it.DurationSeconds)).Absolute().Bottom(8).Right(8)
-			if pl != nil && pl.err == "" {
+			if pl != nil && pl.err == nil {
 				var f float64
 				if pl.total > 0 {
 					f = float64(pl.done) / float64(pl.total)
 				}
 				mediaPill(c, fmt.Sprintf("%.0f%%", f*100)).Absolute().Bottom(8).Left(8)
-				ui.Progress(c, f).Absolute().Left(0).Right(0).Bottom(0).Label("下载进度")
+				ui.Progress(c, f).Absolute().Left(0).Right(0).Bottom(0).Label(locales.DownloadProgress())
 			}
 		})
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
 				current.onBackdrop(c, ui.Text(c, it.Name).FontSize(tahoe.TextSize(c, 13)).FontWeight(600).SingleLine(), false)
-				meta := fmt.Sprintf("%s · %s fps · %s", resolution(it.Width, it.Height), trimFloat(it.FrameRate), sizeText(it.Size))
+				meta := locales.VideoFactsWithSize(resolution(it.Width, it.Height), trimFloat(it.FrameRate), sizeText(it.Size))
 				current.onBackdrop(c, ui.Text(c, meta).FontSize(tahoe.TextSize(c, 11)).SingleLine(), true)
 			})
 			switch {
 			case have:
-				ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(t.Accent).Tooltip("已导入为「" + local.Name + "」").Children(func() {
+				ui.Row(c).Gap(4).AlignItems(ui.Center).TextColor(t.Accent).Tooltip(locales.ImportedAs(local.Name)).Children(func() {
 					drawIcon(c, iconCheck, 13, t.Accent)
-					ui.Text(c, "已导入").FontSize(tahoe.TextSize(c, 12)).FontWeight(600)
+					ui.Text(c, locales.ImportedLabel()).FontSize(tahoe.TextSize(c, 12)).FontWeight(600)
 				})
-			case pl != nil && pl.err == "":
-				iconButton(c, iconX, "取消下载").OnClick(pl.cancel)
+			case pl != nil && pl.err == nil:
+				iconButton(c, "cancel-download", iconX, locales.CancelDownload()).OnClick(pl.cancel)
 			default:
-				label := "导入"
+				label := locales.Import()
 				if pl != nil {
-					label = "重试"
+					label = locales.Retry()
 				}
-				glassButton(c, iconImport, label, false).OnClick(func() { a.pullVideo(p, it) })
+				glassButton(c, "pull-video", iconImport, label, false).OnClick(func() { a.pullVideo(p, it) })
 			}
 		})
-		if pl != nil && pl.err != "" {
-			ui.Text(c, pl.err).FontSize(tahoe.TextSize(c, 11)).TextColor(t.Warning).MaxLines(2)
+		if pl != nil && pl.err != nil {
+			ui.Text(c, friendly(pl.err)).FontSize(tahoe.TextSize(c, 11)).TextColor(t.Warning).MaxLines(2)
 		}
 	})
 }
@@ -277,24 +274,24 @@ func (a *application) shareSettings(c *ui.Context) {
 	}
 	t := c.Theme()
 	ui.Column(c).Gap(10).FillWidth().Children(func() {
-		sectionTitle(c, iconNearby, "局域网共享")
+		sectionTitle(c, iconNearby, locales.LocalNetworkSharing())
 		group(c, func() {
-			switchRow(c, "已配对的 Mac 可以在「附近的 Mac」中浏览并导入你的视频；只读，关闭后立即停止。", func() {
-				if glassSwitch(c, &a.prefs.Share, "共享我的资料库") {
+			switchRow(c, locales.ShareLibraryDetail(), func() {
+				if glassSwitch(c, "share-library", &a.prefs.Share, locales.ShareLibrary()) {
 					a.setSharing(a.prefs.Share)
 				}
 			})
-			if a.shareSaveError != "" {
-				groupRow(c, "共享设置未保存", a.shareSaveError, func() { glassButton(c, nil, "重试保存", false).OnClick(a.saveShareSettings) })
+			if a.shareSaveError != nil {
+				groupRow(c, locales.ShareSettingsNotSaved(), locales.ShareSaveFailed(problemText(a.shareSaveError)), func() { glassButton(c, "save-sharing", nil, locales.RetrySave(), false).OnClick(a.saveShareSettings) })
 			}
-			if s.err != "" {
+			if s.err != nil {
 				ui.Divider(c)
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 14).FillWidth().TextColor(t.Warning).Children(func() {
 					drawIcon(c, iconAlert, t.FontSize, t.Warning)
-					ui.Text(c, "无法共享："+s.err).FontSize(tahoe.TextSize(c, 12)).Grow(1)
+					ui.Text(c, locales.CannotShare(problemText(s.err))).FontSize(tahoe.TextSize(c, 12)).Grow(1)
 				})
 			}
-			if a.prefs.Share && s.err == "" {
+			if a.prefs.Share && s.err == nil {
 				ui.Divider(c)
 				note, problem := publishNote(s.status, s.name)
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 14).FillWidth().Children(func() {
@@ -318,32 +315,32 @@ func (a *application) shareSettings(c *ui.Context) {
 				if copied {
 					c.After(s.copiedUntil.Sub(c.Now()))
 				}
-				groupRow(c, "配对码", "在另一台 Mac 的「附近的 Mac」输入这六位数字。使用一次或连续输错五次后失效。", func() {
+				groupRow(c, locales.PairingCode(), locales.PairingCodeDetail(), func() {
 					if digits := s.server.Code(); len(digits) == 6 {
 						ui.Text(c, digits[:3]+" "+digits[3:]).Font(codeFont).FontSize(tahoe.TextSize(c, 20)).Bold()
 					}
 					if code != "" && s.showManualCode {
-						copyLabel, copyIcon := "复制", iconCopy
+						copyLabel, copyIcon := locales.Copy(), iconCopy
 						if copied {
-							copyLabel, copyIcon = "已复制", iconCheck
+							copyLabel, copyIcon = locales.Copied(), iconCheck
 						}
-						glassButtonKey(c, "copy-pairing-code", copyIcon, copyLabel, false).OnClick(func() {
+						glassButton(c, "copy-pairing-code", copyIcon, copyLabel, false).OnClick(func() {
 							a.copyPairingCode(c, code)
 						})
 					}
-					glassButton(c, nil, "换一个", false).OnClick(func() {
+					glassButton(c, "new-pairing-code", nil, locales.NewPairingCode(), false).OnClick(func() {
 						s.copiedCode = ""
 						s.server.NewCode()
 					})
 				})
 				if code == "" {
-					ui.Text(c, "已失效，请换一个").FontWeight(600).TextColor(t.Warning).Padding(0, 14, 12)
+					ui.Text(c, locales.PairingCodeExpired()).FontWeight(600).TextColor(t.Warning).Padding(0, 14, 12)
 				} else {
-					label := "显示完整配对码"
+					label := locales.ShowFullPairingCode()
 					if s.showManualCode {
-						label = "收起完整配对码"
+						label = locales.HideFullPairingCode()
 					}
-					glassButtonKey(c, "manual-pairing-code", nil, label, false).OnClick(func() {
+					glassButton(c, "manual-pairing-code", nil, label, false).OnClick(func() {
 						s.showManualCode = !s.showManualCode
 					})
 				}
@@ -362,9 +359,9 @@ func (a *application) shareSettings(c *ui.Context) {
 				}
 				legacyState := ""
 				if a.prefs.ShareLegacy {
-					legacyState = "已开启（不安全）"
+					legacyState = locales.LegacyEnabled()
 				}
-				toggle := ui.ButtonBase(c.Key("legacy-disclosure")).FillWidth().Padding(10, 14).Label("旧版兼容选项")
+				toggle := ui.ButtonBase(c.Key("legacy-disclosure")).FillWidth().Padding(10, 14).Label(locales.LegacyCompatibilityOptions())
 				switch {
 				case toggle.Pressed():
 					toggle.Background(t.SurfacePressed)
@@ -377,7 +374,7 @@ func (a *application) shareSettings(c *ui.Context) {
 				toggle.Children(func() {
 					ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
 						drawIcon(c, chevron, 14, t.TextMuted)
-						ui.Text(c, "旧版兼容选项").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted).Grow(1)
+						ui.Text(c, locales.LegacyCompatibilityOptions()).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted).Grow(1)
 						if legacyState != "" {
 							ui.Text(c, legacyState).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(t.Warning)
 						}
@@ -385,16 +382,16 @@ func (a *application) shareSettings(c *ui.Context) {
 				})
 				if expanded {
 					ui.Divider(c)
-					switchRow(c, "旧版方式会把当前配对码交给尚未核验身份的对端。只在与旧版配对时打开。", func() {
-						if glassSwitch(c, &a.prefs.ShareLegacy, "允许旧版 Loopwall 配对（不安全）") {
+					switchRow(c, locales.AllowLegacyDetail(), func() {
+						if glassSwitch(c, "share-legacy", &a.prefs.ShareLegacy, locales.AllowLegacyPairing()) {
 							a.setLegacyPairing(a.prefs.ShareLegacy)
 						}
 					})
 					if a.prefs.ShareLegacy {
 						ui.Divider(c)
-						warnRow(c, "6 位数字无法识别冒充者：同一网络里的恶意设备可以冒充这台 Mac，骗走输入的数字并拿到资料库的读取权限。")
+						warnRow(c, locales.LegacyImpersonationWarning())
 						if legacy := s.server.Code(); legacy != "" {
-							ui.Text(c, "旧版配对码  "+legacy[:3]+" "+legacy[3:]).Font(codeFont).FontSize(tahoe.TextSize(c, 16)).Bold().TextColor(t.Warning).Padding(0, 14, 12)
+							ui.Text(c, locales.LegacyPairingCode(legacy[:3]+" "+legacy[3:])).Font(codeFont).FontSize(tahoe.TextSize(c, 16)).Bold().TextColor(t.Warning).Padding(0, 14, 12)
 						}
 					}
 				}
@@ -403,15 +400,17 @@ func (a *application) shareSettings(c *ui.Context) {
 			for _, d := range s.grantedDevices() {
 				g := granted[d]
 				ui.Divider(c)
-				detail := "可以互相导入视频"
+				detail := locales.PairingMutualAccess()
 				if _, both := s.store.Paired(d); !both {
-					detail = "可以导入你的视频；对方是旧版本，升级后重新配对即可双向互通"
+					detail = locales.PairingOneWayAccess()
 				}
+				date := time.Unix(g.PairedAt, 0)
+				pairedDetail := locales.PairedDeviceDetail(detail, date)
 				if g.ClientFingerprint == "" {
-					detail += " · 旧版配对（不安全），建议取消后用新配对码重新配对"
+					pairedDetail = locales.PairedLegacyDeviceDetail(detail, date)
 				}
-				groupRow(c, g.Name, detail+" · "+time.Unix(g.PairedAt, 0).Format("2006-01-02 配对"), func() {
-					glassButton(c, nil, "取消配对", false).OnClick(func() { a.unpairDevice(d) })
+				groupRow(c.Key("granted-"+d), g.Name, pairedDetail, func() {
+					glassButton(c, "unpair-peer", nil, locales.Unpair(), false).OnClick(func() { a.unpairDevice(d) })
 				})
 			}
 		})
@@ -422,7 +421,7 @@ func (a *application) shareSettings(c *ui.Context) {
 // Loopwall gets the permission Bonjour needs.
 func localNetworkButton(c *ui.Context) {
 	ui.Row(c).Center().Children(func() {
-		glassButton(c, iconExternal, "打开本地网络设置", true).OnClick(func() {
+		glassButton(c, "local-network-settings", iconExternal, locales.OpenLocalNetworkSettings(), true).OnClick(func() {
 			_ = mygo.Shell.OpenExternal(localNetworkSettings)
 		})
 	})

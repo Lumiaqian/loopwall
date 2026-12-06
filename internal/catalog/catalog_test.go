@@ -64,6 +64,10 @@ func TestContracts(t *testing.T) {
 		if len(r.Displays) != 1 || r.Displays[0].DisplayKey != "display-B" || r.Displays[0].PositionSeconds != 61.5 || r.Displays[0].LastSeenUnix != 1_700_000_123 || !r.PowerSavingActive {
 			t.Fatal("Swift progress changed", r)
 		}
+		want := RuntimeError{Kind: "decodeFailed", Name: "sample.mov", Detail: "diagnostic"}
+		if !slices.Equal(r.ErrorDetails, []RuntimeError{want}) || len(r.Errors) != 1 || r.Errors[0] == "" {
+			t.Fatalf("Swift report did not preserve errors for both host versions: %+v", r)
+		}
 	}
 
 	for _, change := range []func(*Config){func(c *Config) { c.SchemaVersion = 2 }, func(c *Config) { c.Playlist.IntervalSeconds = 0 }, func(c *Config) { c.Playlist.AdvanceMode = "random" }, func(c *Config) { c.Media[0].Filename = "../escape.mp4" }, func(c *Config) { c.Media[0].ID = "not-a-uuid" }, func(c *Config) { c.Playlist.VideoIDs = append(c.Playlist.VideoIDs, "missing") }, func(c *Config) { c.Media[0].DurationSeconds = 0 }, func(c *Config) { c.Playlist.Pins["display-B"] = "missing" }, func(c *Config) { c.Playlist.Pins[""] = c.Media[0].ID }} {

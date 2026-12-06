@@ -1,0 +1,943 @@
+{
+  "@@locale": "zh-Hans",
+  "accentBlue": "蓝色",
+  "accentChoice": "强调色：{name}",
+  "@accentChoice": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accentColor": "强调色",
+  "accentDetail": "按钮、开关、选中项和角标的颜色。",
+  "accentGreen": "绿色",
+  "accentOrange": "橙色",
+  "accentPink": "粉色",
+  "accentViolet": "紫色",
+  "activeTheme": "当前：{name}",
+  "@activeTheme": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "addAllToPlaylist": "全部加入轮播",
+  "addToPlaylist": "加入轮播",
+  "addedToPlaylist": "已将 {count} 个视频加入轮播",
+  "@addedToPlaylist": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "advanceRule": "切换方式",
+  "advanceTiming": "切换时机",
+  "allDisplays": "所有显示器",
+  "allowLegacyDetail": "旧版方式会把当前配对码交给尚未核验身份的对端。只在与旧版配对时打开。",
+  "allowLegacyPairing": "允许旧版 Loopwall 配对（不安全）",
+  "appCredits": "{version} · 基于 Phosphene v1.11.4 · MyGo v0.11.1 · MIT License",
+  "@appCredits": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "appNotReady": "管理端尚未就绪，请稍后重试",
+  "appearance": "外观",
+  "appearanceMode": "模式",
+  "apply": "应用",
+  "bonjourError": "Bonjour 错误（{code}）",
+  "@bonjourError": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "bonjourNameConflict": "局域网中已有同名的服务",
+  "bonjourUnavailable": "系统的 Bonjour 服务没有运行",
+  "builtInDisplay": "内建",
+  "cancel": "取消",
+  "cancelDownload": "取消下载",
+  "cannotShare": "无法共享：{detail}",
+  "@cannotShare": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "cannotVerifyAppIdentity": "无法核实 Loopwall 身份：{path}",
+  "@cannotVerifyAppIdentity": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "cannotVerifyOriginalDirectory": "已选择 {path}，无法核实原目录：{detail}",
+  "@cannotVerifyOriginalDirectory": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "catalogSaved": "已保存，壁纸会自动更新",
+  "changedPeerCertificate": "对方的身份变了，请重新配对",
+  "checkForUpdates": "检查更新",
+  "chooseOneDirectory": "需要选择一个目录，当前选择：{paths}",
+  "@chooseOneDirectory": {
+    "placeholders": {
+      "paths": {
+        "type": "String"
+      }
+    }
+  },
+  "clearPlaylist": "清空轮播",
+  "clearSearch": "清除搜索",
+  "clipboardEmpty": "剪贴板没有内容",
+  "connectionInterrupted": "连接中断了，请重试",
+  "connectionRefused": "连接被拒绝：对方可能已关闭共享",
+  "connectionTimedOut": "连接超时：对方可能已休眠或离开了这个网络",
+  "copied": "已复制",
+  "copy": "复制",
+  "createAndSwitch": "创建并切换",
+  "dark": "深色",
+  "decodeVideoFailed": "无法解码：{name}（{detail}）",
+  "@decodeVideoFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "defaultTheme": "默认主题",
+  "delete": "删除",
+  "deleteActiveTheme": "删除当前主题",
+  "deleteFromLibrary": "从资料库删除…",
+  "deleteVideoDetail": "原始文件会保留。正在播放的屏幕会切换到下一项。",
+  "deleteVideoQuestion": "从资料库删除「{name}」？",
+  "@deleteVideoQuestion": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deviceIDTooLong": "设备标识过长",
+  "displayStatus": "{name}：{status}",
+  "@displayStatus": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "displayTime": "{current} / {total}",
+  "@displayTime": {
+    "placeholders": {
+      "current": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "displays": "显示器",
+  "doubleClickRename": "双击重命名",
+  "downloadProgress": "下载进度",
+  "downloadStalled": "对方长时间没有发来数据，下载已中断",
+  "dropFormats": "支持 MP4、MOV、M4V；文件夹会导入其中的全部视频",
+  "dropToImport": "松开以导入到资料库",
+  "duplicatePeerName": "附近有同名的 Mac，请核对配对码后再配对",
+  "durationPresets": "常用时长",
+  "emptyPlaylist": "列表为空",
+  "emptyPlaylistDetail": "壁纸会保留末帧，前往资料库选择视频加入轮播。",
+  "enablePlaylist": "在系统墙纸设置中选择「Loopwall 轮播」",
+  "enableWallpaperNotice": "尚未在显示器启用「Loopwall 轮播」，前往系统墙纸设置选择即可开始播放",
+  "enterPeerCode": "输入对方的六位配对码",
+  "enterThemeName": "输入主题名称",
+  "extensionRegistrationFailed": "登记壁纸扩展失败：{detail}",
+  "@extensionRegistrationFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "fileImportFailed": "{name}：{detail}",
+  "@fileImportFailed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "filterAll": "全部",
+  "filterLibrary": "筛选资料库",
+  "filterNotQueued": "未轮播",
+  "filterQueued": "轮播中",
+  "followSystem": "跟随系统",
+  "fullCodeProgress": "已输入 {count} / 32 位",
+  "@fullCodeProgress": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "general": "通用",
+  "goToLibrary": "前往资料库",
+  "hideFullPairingCode": "收起完整配对码",
+  "import": "导入",
+  "importAlreadyRunning": "正在处理上一批，请稍后再导入",
+  "importDialogFailed": "无法打开导入窗口：{detail}",
+  "@importDialogFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "importProgress": "导入进度",
+  "importSummaryWithErrors": "{summary}\n{detail}",
+  "@importSummaryWithErrors": {
+    "placeholders": {
+      "summary": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "importVideoWallpaper": "导入视频壁纸",
+  "importVideos": "导入视频",
+  "importVideosMenu": "导入视频…",
+  "importedAndQueued": "已导入「{name}」，并加入轮播",
+  "@importedAndQueued": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "importedAs": "已导入为「{name}」",
+  "@importedAs": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "importedLabel": "已导入",
+  "importedVideos": "已导入 {count} 个视频",
+  "@importedVideos": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "importedVideosWithSkips": "已导入 {count} 个视频，跳过 {skipped} 个非视频文件",
+  "@importedVideosWithSkips": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "importing": "导入中…",
+  "importingLabel": "正在导入",
+  "importingVideo": "正在导入第 {current} / {total} 个…",
+  "@importingVideo": {
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "inactive": "未启用",
+  "intervalSeconds": "轮播秒数",
+  "invalidCatalogAdvanceMode": "切换时机无效",
+  "invalidCatalogDimensions": "视频尺寸、时长或帧率无效",
+  "invalidCatalogInterval": "播放时长必须为正整数",
+  "invalidCatalogMedia": "视频标识或文件名无效",
+  "invalidCatalogPin": "某个显示器固定到了不存在的视频",
+  "invalidCatalogPlaylist": "轮播列表包含缺失或重复的视频",
+  "invalidCatalogTheme": "主题名称为空或重复",
+  "invalidInterval": "请输入正整数秒",
+  "invalidPairResponse": "对方的配对回应无效",
+  "invalidPort": "端口无效",
+  "invalidVideoSizeOrDuration": "视频时长或尺寸无效",
+  "keepAwake": "接电锁屏时保持亮屏",
+  "keepAwakeDetail": "解锁、拔掉电源或停用本墙纸时自动释放，不改变系统密码要求。",
+  "language": "语言",
+  "legacyCompatibilityOptions": "旧版兼容选项",
+  "legacyEnabled": "已开启（不安全）",
+  "legacyImpersonationWarning": "6 位数字无法识别冒充者：同一网络里的恶意设备可以冒充这台 Mac，骗走输入的数字并拿到资料库的读取权限。",
+  "legacyPairingCode": "旧版配对码  {code}",
+  "@legacyPairingCode": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "legacyPairingDenied": "对方没有允许旧版配对：请在对方 Mac 的「设置 → 局域网共享」打开「允许旧版 Loopwall 配对（不安全）」，或把对方升级到新版后输入它显示的新配对码",
+  "legacyPairingOptions": "旧版配对选项",
+  "legacyPairingWarning": "旧版方式会把当前配对码交给尚未核验身份的对端",
+  "library": "资料库",
+  "libraryEmpty": "还没有视频",
+  "libraryEmptyDetail": "把视频或文件夹拖到这里，或点下方按钮导入。支持 MP4、MOV、M4V，原画质复制，不重新编码。",
+  "libraryLoadFailed": "资料库读取失败",
+  "libraryLocation": "资料库位置",
+  "libraryMigrated": "已从 Phosphene Go 迁移资料库",
+  "libraryMigrationFailed": "资料库迁移失败：{detail}",
+  "@libraryMigrationFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "librarySummary": "{videos} 个视频 · {queued} 个在轮播中 · 原画质，静音播放 · 当前主题：{theme}",
+  "@librarySummary": {
+    "placeholders": {
+      "videos": {
+        "type": "int"
+      },
+      "queued": {
+        "type": "int"
+      },
+      "theme": {
+        "type": "String"
+      }
+    }
+  },
+  "librarySummaryWithSize": "{videos} 个视频 · {queued} 个在轮播中 · 共 {size} · 原画质，静音播放 · 当前主题：{theme}",
+  "@librarySummaryWithSize": {
+    "placeholders": {
+      "videos": {
+        "type": "int"
+      },
+      "queued": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      },
+      "theme": {
+        "type": "String"
+      }
+    }
+  },
+  "light": "浅色",
+  "liquidGlass": "液态玻璃",
+  "liquidGlassChoice": "液态玻璃：{name}",
+  "@liquidGlassChoice": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "listSeparator": "、",
+  "loadingPeerLibrary": "正在读取对方的资料库…",
+  "loadingVideo": "正在加载视频…",
+  "loadingVideoLabel": "正在加载视频",
+  "localNetworkDenied": "本地网络权限未开启",
+  "localNetworkSharing": "局域网共享",
+  "localVideoWallpaper": "本地视频壁纸",
+  "loginItemFailed": "无法更改登录启动：{detail}",
+  "@loginItemFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "lookMax": "极致",
+  "lookMaxDetail": "壁纸清晰可见，玻璃边缘的折射最明显。",
+  "lookNone": "无",
+  "lookNoneDetail": "纯色背景和面板，最清晰、最省电。",
+  "lookStandard": "标准",
+  "lookStandardDetail": "模糊的壁纸作底，侧栏和按钮是玻璃。",
+  "missingPeerCertificate": "对方没有出示证书",
+  "more": "更多",
+  "moveDown": "下移",
+  "moveUp": "上移",
+  "multipleWallpaperExtensions": "有多个壁纸扩展正在运行，无法确定来源",
+  "nativeDecodeFailed": "原生解码失败",
+  "nativeModuleUnavailable": "无法加载原生模块",
+  "navigation": "分区",
+  "nearbyDetail": "从同一网络中开启了共享的 Mac 导入视频，原画质复制到本机",
+  "nearbyMacs": "附近的 Mac",
+  "nearbySearchDetail": "在另一台 Mac 的 Loopwall 中打开「设置 → 局域网共享」，它就会出现在这里。\\n第一次查找时 macOS 会询问是否允许访问本地网络，请选择允许。",
+  "nearbySearchErrorDetail": "查找附近的 Mac 失败：{detail}。",
+  "@nearbySearchErrorDetail": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "nearbySearchFailed": "无法查找附近的 Mac",
+  "nearbySearchWhileSharing": "{instructions}\n这台 Mac 在其他 Mac 上显示为「{name}」。",
+  "@nearbySearchWhileSharing": {
+    "placeholders": {
+      "instructions": {
+        "type": "String"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "nearbySearching": "正在查找附近的 Mac…",
+  "networkPermissionDetail": "Loopwall 没有本地网络权限，看不到也连不上其他 Mac。\\n在「系统设置 → 隐私与安全性 → 本地网络」中打开 Loopwall，然后回到这里。",
+  "newPairingCode": "换一个",
+  "nextVideo": "下一个",
+  "noDisplays": "未检测到显示器",
+  "noMatchingVideos": "没有匹配的视频",
+  "noMatchingVideosDetail": "换个关键词或切换筛选条件。",
+  "noPlayableVideos": "播放列表为空或没有可播放的视频，保留末帧",
+  "noVideoTrack": "文件没有视频轨道",
+  "noVideosToImport": "没有可导入的视频（支持 MP4、MOV、M4V）",
+  "notDirectory": "所选路径不是目录：{path}",
+  "@notDirectory": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "notPaired": "尚未配对，或对方已取消配对",
+  "notifyExtensionFailed": "已保存，通知扩展失败：{detail}",
+  "@notifyExtensionFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "nowPlaying": "正在播放",
+  "oldExtensionInTrash": "系统又选择了废纸篓中的旧副本。再次点修复可处理该副本",
+  "open": "打开",
+  "openAtLogin": "登录时启动管理端",
+  "openAtLoginDetail": "常驻菜单栏，墙纸服务卡住时自动修复；完全退出也不影响壁纸播放。",
+  "openInstalledLoopwall": "请从应用程序目录打开正式版 Loopwall",
+  "openLibrary": "打开资料库",
+  "openLocalNetworkSettings": "打开本地网络设置",
+  "openOriginalLibrary": "打开原壁纸资料库",
+  "originalLibraryDrag": "从 Finder 将「原壁纸资料库」拖到此窗口，然后点「使用原资料库」。",
+  "originalLibraryFolder": "原壁纸资料库",
+  "originalLibraryNotSelected": "尚未选中原资料库",
+  "originalLibrarySelect": "单击「原壁纸资料库」文件夹，再点「使用原资料库」。",
+  "originalLibrarySelectionHelp": "{detail}\n可在 Finder 显示「原壁纸资料库」，将它拖入随后打开的选择窗口，再确认。",
+  "@originalLibrarySelectionHelp": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "otherExtensionRunning": "其他位置的壁纸扩展正在运行，已保留该副本",
+  "pair": "配对",
+  "pairAgain": "重新配对",
+  "pairCodeCharacters": "配对码只能包含字母、数字和连字符",
+  "pairCodeFormat": "配对码的长度或格式不对，请核对",
+  "pairCodeTooLong": "已输入 {count} 位，超出 32 位配对码长度",
+  "@pairCodeTooLong": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pairCodeTypo": "配对码有输错的字符，请核对",
+  "pairCodeValid": "配对码格式正确",
+  "pairedDeviceDetail": "{access} · {date, date, ::yMMMd} 配对",
+  "@pairedDeviceDetail": {
+    "placeholders": {
+      "access": {
+        "type": "String"
+      },
+      "date": {
+        "type": "DateTime"
+      }
+    }
+  },
+  "pairedLegacyDeviceDetail": "{access} · 旧版配对（不安全），建议取消后用新配对码重新配对 · {date, date, ::yMMMd} 配对",
+  "@pairedLegacyDeviceDetail": {
+    "placeholders": {
+      "access": {
+        "type": "String"
+      },
+      "date": {
+        "type": "DateTime"
+      }
+    }
+  },
+  "pairedWith": "已与「{name}」配对，双方都可以导入对方的视频",
+  "@pairedWith": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "pairing": "配对中…",
+  "pairingCode": "配对码",
+  "pairingCodeDetail": "在另一台 Mac 的「附近的 Mac」输入这六位数字。使用一次或连续输错五次后失效。",
+  "pairingCodeExpired": "已失效，请换一个",
+  "pairingFailed": "配对失败：{detail}",
+  "@pairingFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pairingMutualAccess": "可以互相导入视频",
+  "pairingOneWayAccess": "可以导入你的视频；对方是旧版本，升级后重新配对即可双向互通",
+  "paste": "粘贴",
+  "pasteOrTypeCode": "粘贴或输入配对码",
+  "pause": "暂停",
+  "paused": "已暂停",
+  "peerFileChanged": "对方的文件已变化，请刷新后重试",
+  "peerIdentityMismatch": "对方 Mac 的身份与配对码不符，可能有人冒充，已中止配对",
+  "peerLibraryEmpty": "对方的资料库是空的。",
+  "peerLibraryFailed": "无法读取对方的资料库",
+  "peerPairingInstructions": "在「{name}」的「设置 → 局域网共享」查看六位数字，在这里输入后点「配对」。",
+  "@peerPairingInstructions": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peerResponse": "对方返回 {status}",
+  "@peerResponse": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "peerUnreachable": "连不上对方：{detail}",
+  "@peerUnreachable": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "pinnedToDisplays": "{facts} · 固定在 {displays}",
+  "@pinnedToDisplays": {
+    "placeholders": {
+      "facts": {
+        "type": "String"
+      },
+      "displays": {
+        "type": "String"
+      }
+    }
+  },
+  "pinnedVideo": "固定：{name}",
+  "@pinnedVideo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "play": "播放",
+  "playToEnd": "播完一遍",
+  "playbackDetail": "首次均匀错开，之后每块屏独立续播",
+  "playbackDisplays": "播放与显示器",
+  "playbackOrder": "播放顺序 · {count}",
+  "@playbackOrder": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playbackPausedToSavePower": "省电模式已暂停",
+  "playbackProgress": "播放进度",
+  "playing": "播放中",
+  "playingOnDisplays": "正在播放：{displays}",
+  "@playingOnDisplays": {
+    "placeholders": {
+      "displays": {
+        "type": "String"
+      }
+    }
+  },
+  "playingPlaylist": "播放：轮播",
+  "playlistChoice": "轮播播放列表",
+  "playlistCleared": "已清空轮播列表",
+  "playlistPosition": "#{position} 轮播",
+  "@playlistPosition": {
+    "placeholders": {
+      "position": {
+        "type": "int"
+      }
+    }
+  },
+  "playlistThemes": "轮播主题",
+  "powerSaving": "省电模式",
+  "powerSavingDetail": "用电池、开启低电量模式或机器过热时暂停壁纸，停在当前画面。",
+  "powerSavingHoldingFrame": "省电模式：已暂停，停在当前画面",
+  "presetMinutes": "{minutes} 分钟",
+  "@presetMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "presetSeconds": "{seconds} 秒",
+  "@presetSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "preview": "预览",
+  "previewCodecs": "文件可能损坏或编码不受支持",
+  "previewFailed": "无法播放视频",
+  "previewPosition": "{facts} · {current} / {total}",
+  "@previewPosition": {
+    "placeholders": {
+      "facts": {
+        "type": "String"
+      },
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "previewTimedOut": "视频加载超时",
+  "previewTitle": "{name} · 预览",
+  "@previewTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "previewVideo": "预览 {name}",
+  "@previewVideo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "previousVideo": "上一个",
+  "publishingShare": "正在发布到局域网…",
+  "quitManager": "退出管理端（壁纸继续播放）",
+  "redirectedExtensionPath": "正式版扩展路径包含重定向",
+  "refresh": "刷新",
+  "registrationUnconfirmed": "系统尚未确认正式版扩展登记",
+  "reloadAfterUpdate": "已更新到 {version}，正在重新载入壁纸",
+  "@reloadAfterUpdate": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "removeFromPlaylist": "移出轮播",
+  "rename": "重命名…",
+  "renameActiveTheme": "重命名当前主题",
+  "repairAborted": "修复未重启墙纸服务：{detail}",
+  "@repairAborted": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "repairAlreadyVerifying": "正在验证各屏播放进度，请稍候",
+  "repairChecking": "正在核对正式版登记和各屏播放状态…",
+  "repairJustFinished": "墙纸服务刚完成修复操作，请稍后再试",
+  "repairOtherExtension": "系统启动了其他位置的扩展，未确认恢复：{path}",
+  "@repairOtherExtension": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "repairPlaybackAdvanced": "播放进度已推进",
+  "repairRuntimeReadFailed": "正式版已启动，无法读取播放报告：{detail}",
+  "@repairRuntimeReadFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "repairTimedOut": "验证超时：{detail}",
+  "@repairTimedOut": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "repairWaitingForDisplay": "等待系统展示；请确认该屏已唤醒、解锁并启用 Loopwall",
+  "repairWaitingForProgress": "已活跃，等待播放进度",
+  "repairWallpaper": "修复壁纸",
+  "repairWallpaperMenu": "修复壁纸（重建墙纸服务）",
+  "repairedDisplayAsleep": "正式版已启动；显示器休眠，唤醒后可核对播放",
+  "repairedPowerSaving": "正式版已启动；省电模式正在暂停播放",
+  "repairedScreenLocked": "正式版已启动；屏幕已锁定，解锁后可核对桌面播放",
+  "resetFilters": "重置筛选",
+  "restartWallpaperFailed": "重启墙纸服务失败：{detail}",
+  "@restartWallpaperFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "retry": "重试",
+  "retrySave": "重试保存",
+  "revealInFinder": "在 Finder 中显示",
+  "saveFailed": "保存失败：{detail}",
+  "@saveFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "saveName": "保存名称",
+  "savingSettingsFailed": "设置保存失败：{detail}",
+  "@savingSettingsFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "scanningNetwork": "持续扫描局域网中…",
+  "scanningNetworkLabel": "正在搜索局域网设备",
+  "scanningVideos": "正在查找视频…",
+  "searchLibrary": "搜索资料库",
+  "searchVideos": "搜索视频…",
+  "secondsUnit": "秒",
+  "secureShortPairingUnsupported": "对方不支持安全六位码配对，请升级对方或手动选择完整配对码",
+  "setAsWallpaper": "设为壁纸",
+  "settings": "设置",
+  "settingsMigrationFailed": "设置迁移失败：{detail}",
+  "@settingsMigrationFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "setupAndLibrary": "启用与资料库",
+  "shareAnnounceFailed": "其他 Mac 暂时看不到这台：{detail}，会自动重试",
+  "@shareAnnounceFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "shareAnnounced": "其他 Mac 的「附近的 Mac」里会出现「{name}」",
+  "@shareAnnounced": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "shareLibrary": "共享我的资料库",
+  "shareLibraryDetail": "已配对的 Mac 可以在「附近的 Mac」中浏览并导入你的视频；只读，关闭后立即停止。",
+  "shareRecordImportFailed": "已导入视频，但无法记录来源：{detail}",
+  "@shareRecordImportFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "shareSaveFailed": "共享设置已在本次运行生效，但保存失败。重新启动可能恢复原设置：{detail}",
+  "@shareSaveFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "shareSettingsNotSaved": "共享设置未保存",
+  "shareSetupFailed": "局域网共享不可用：{detail}",
+  "@shareSetupFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "sharingUnavailable": "局域网共享不可用",
+  "sharingUnavailableDetail": "无法读取共享设置，请重新打开 App。",
+  "shortCodeProgress": "已输入 {count} / 6 位数字",
+  "@shortCodeProgress": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "showFullPairingCode": "显示完整配对码",
+  "showLibraryShortcut": "在 Finder 显示入口",
+  "sidebarPlayback": "播放与显示器",
+  "sixDigitCodeValid": "六位安全配对码",
+  "softwareUpdate": "软件更新",
+  "statusSeparator": "；",
+  "systemWallpaper": "系统墙纸",
+  "systemWallpaperSetup": "首次使用：在系统墙纸设置中选中「Loopwall 轮播」并应用到需要的显示器。",
+  "themeName": "主题名称",
+  "thumbnailSaveFailed": "保存视频缩略图失败",
+  "thumbnailWriteFailed": "无法写入视频缩略图",
+  "timePerVideo": "每项播放时长",
+  "timePerVideoDetail": "短于该时长的视频会自动循环",
+  "timed": "按时长",
+  "unpair": "取消配对",
+  "unpairNotifyFailed": "已在本机取消配对；未能通知对方：{detail}",
+  "@unpairNotifyFailed": {
+    "placeholders": {
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
+  "unsupportedCatalogSchema": "不支持的资料库格式版本：{version}",
+  "@unsupportedCatalogSchema": {
+    "placeholders": {
+      "version": {
+        "type": "int"
+      }
+    }
+  },
+  "unsupportedVideoFormat": "仅支持 MP4、MOV 和 M4V",
+  "unverifiedCallerNotice": "有 {count} 次连接无法验证来源，已放行（系统接口变化？）",
+  "@unverifiedCallerNotice": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "unverifiedPairingNotice": "旧版配对（不安全）：这台 Mac 的身份没有校验过，可能被冒充。建议取消配对，用它显示的新配对码重新配对。",
+  "updateBadge": "新版本",
+  "updateDetail": "当前版本 {version} · 每天自动检查一次，有新版本时先询问再安装",
+  "@updateDetail": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "updateFound": "有新版本 {available}，点「检查更新」安装 · 当前版本 {current}",
+  "@updateFound": {
+    "placeholders": {
+      "available": {
+        "type": "String"
+      },
+      "current": {
+        "type": "String"
+      }
+    }
+  },
+  "useLegacyCodeOnce": "本次使用旧版六位码",
+  "useOriginalLibrary": "使用原资料库",
+  "usingLegacyCode": "本次将使用旧版方式",
+  "videoDeleted": "已删除；播放切换完成后会清理资料库副本",
+  "videoFacts": "{resolution} · {rate} fps",
+  "@videoFacts": {
+    "placeholders": {
+      "resolution": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "String"
+      }
+    }
+  },
+  "videoFactsWithSize": "{resolution} · {rate} fps · {size}",
+  "@videoFactsWithSize": {
+    "placeholders": {
+      "resolution": {
+        "type": "String"
+      },
+      "rate": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "videoFiles": "视频",
+  "videoName": "视频名称",
+  "viewPlayback": "查看播放与显示器",
+  "waiting": "等待恢复",
+  "waitingForDisplay": "等待系统恢复展示",
+  "waitingForDisplayList": "等待系统报告已连接的显示器",
+  "waitingForExtensionRestart": "等待系统重新启动扩展，请确认显示器已唤醒、解锁并启用 Loopwall",
+  "waitingForInstalledExtension": "等待系统启动正式版扩展；请确认已在系统墙纸设置中启用 Loopwall，并在亮屏解锁后查看",
+  "waitingForNetwork": "等待网络",
+  "waitingForPlaybackReport": "正式版已启动，等待重启后的播放报告；若已休眠或锁屏，请唤醒并解锁",
+  "wallpaperAutoRepaired": "壁纸扩展报告墙纸服务卡住，已自动重建",
+  "wallpaperInactive": "未启用本壁纸",
+  "wallpaperProcessesChanged": "墙纸进程已变化，请稍后再试",
+  "wallpaperServiceMissing": "未找到当前用户的墙纸服务",
+  "wallpaperSettings": "系统墙纸设置",
+  "wallpaperStalled": "壁纸好像停了",
+  "wallpaperStalledDetail": "系统墙纸服务没有响应。修复会重建它，所有显示器的墙纸会闪一下；锁屏时出现属于正常，没在用本壁纸也可以忽略。",
+  "wrongDirectory": "已选择其他目录：{path}",
+  "@wrongDirectory": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "wrongPairCode": "配对码不对，或已失效；请看对方 Mac 上显示的配对码"
+}

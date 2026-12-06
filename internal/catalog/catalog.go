@@ -18,6 +18,24 @@ import (
 
 const SchemaVersion = 1
 const ExtensionID = "local.lumiaqian.loopwall.extension"
+const DefaultThemeName = "默认主题"
+
+var (
+	ErrInvalidAdvance    = errors.New("invalid advance mode")
+	ErrInvalidInterval   = errors.New("interval must be a positive integer")
+	ErrInvalidMedia      = errors.New("invalid media identity or filename")
+	ErrInvalidDimensions = errors.New("invalid media dimensions or duration")
+	ErrInvalidTheme      = errors.New("主题名称为空或重复")
+	ErrInvalidPlaylist   = errors.New("playlist contains missing or duplicate media")
+	ErrInvalidPin        = errors.New("a display is pinned to missing media")
+	ErrUnsupportedVideo  = errors.New("仅支持 MP4、MOV 和 M4V")
+)
+
+type UnsupportedSchemaError int
+
+func (e UnsupportedSchemaError) Error() string {
+	return fmt.Sprintf("unsupported schema version: %d", int(e))
+}
 
 type MediaEntry struct {
 	ID              string  `json:"id"`
@@ -80,6 +98,15 @@ type Runtime struct {
 	// so an empty ActiveDisplayKeys is deliberate rather than a stall.
 	PowerSavingActive bool     `json:"powerSavingActive,omitempty"`
 	Errors            []string `json:"errors"`
+	// ErrorDetails parallels Errors when present. Older hosts still show Errors.
+	ErrorDetails []RuntimeError `json:"errorDetails,omitempty"`
+}
+
+type RuntimeError struct {
+	Kind   string `json:"kind"`
+	Name   string `json:"name,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Count  int    `json:"count,omitempty"`
 }
 
 const (
@@ -97,7 +124,7 @@ func (r Runtime) Fresh(now time.Time) bool {
 }
 
 func Default() Config {
-	return Config{ActiveTheme: "默认主题", SchemaVersion: 1, Media: []MediaEntry{}, Playlist: PlaylistSpec{VideoIDs: []string{}, AdvanceMode: "end", IntervalSeconds: 60, KeepAwakeWhenLockedOnAC: true}}
+	return Config{ActiveTheme: DefaultThemeName, SchemaVersion: 1, Media: []MediaEntry{}, Playlist: PlaylistSpec{VideoIDs: []string{}, AdvanceMode: "end", IntervalSeconds: 60, KeepAwakeWhenLockedOnAC: true}}
 }
 func Root() string {
 	home, _ := os.UserHomeDir()
@@ -120,41 +147,41 @@ func safeID(id string) bool {
 }
 func (c Config) Validate() error {
 	if c.SchemaVersion != SchemaVersion {
-		return fmt.Errorf("unsupported schema version: %d", c.SchemaVersion)
+		return UnsupportedSchemaError(c.SchemaVersion)
 	}
 	if c.Playlist.AdvanceMode != "end" && c.Playlist.AdvanceMode != "duration" {
-		return errors.New("invalid advance mode")
+		return ErrInvalidAdvance
 	}
 	if c.Playlist.IntervalSeconds <= 0 {
-		return errors.New("interval must be a positive integer")
+		return ErrInvalidInterval
 	}
 	ids := map[string]bool{}
 	for _, m := range c.Media {
 		if !safeID(m.ID) || ids[m.ID] || filepath.Base(m.Filename) != m.Filename || m.Filename == "." || m.Filename == ".." || strings.ContainsAny(m.Filename, "/\\") {
-			return errors.New("invalid media identity or filename")
+			return ErrInvalidMedia
 		}
 		if m.Width <= 0 || m.Height <= 0 || m.DurationSeconds <= 0 || math.IsNaN(m.DurationSeconds) || math.IsInf(m.DurationSeconds, 0) || m.FrameRate <= 0 {
-			return errors.New("invalid media dimensions or duration")
+			return ErrInvalidDimensions
 		}
 		ids[m.ID] = true
 	}
 	names := map[string]bool{}
 	for _, theme := range append([]Theme{{Name: c.ActiveTheme, VideoIDs: c.Playlist.VideoIDs}}, c.OtherThemes...) {
 		if names[theme.Name] || (strings.TrimSpace(theme.Name) == "" && (len(c.OtherThemes) > 0 || theme.Name != "")) {
-			return errors.New("主题名称为空或重复")
+			return ErrInvalidTheme
 		}
 		names[theme.Name] = true
 		seen := map[string]bool{}
 		for _, id := range theme.VideoIDs {
 			if !ids[id] || seen[id] {
-				return errors.New("playlist contains missing or duplicate media")
+				return ErrInvalidPlaylist
 			}
 			seen[id] = true
 		}
 	}
 	for display, id := range c.Playlist.Pins {
 		if display == "" || !ids[id] {
-			return errors.New("a display is pinned to missing media")
+			return ErrInvalidPin
 		}
 	}
 	return nil
@@ -297,7 +324,7 @@ func writeVideo(path string, write func(io.Writer) error) error {
 func importVideo(ctx context.Context, root, name, ext string, write func(string) error, probe Probe) (entry MediaEntry, err error) {
 	ext = strings.ToLower(ext)
 	if !slices.Contains([]string{".mp4", ".mov", ".m4v"}, ext) {
-		return entry, errors.New("仅支持 MP4、MOV 和 M4V")
+		return entry, ErrUnsupportedVideo
 	}
 	base := filepath.Join(root, "videos")
 	if err = os.MkdirAll(base, 0700); err != nil {

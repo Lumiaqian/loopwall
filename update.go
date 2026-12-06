@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/updater"
 )
@@ -38,7 +39,7 @@ func (a *application) launchedVersion(current string) bool {
 	next := a.prefs
 	next.LastVersion = current
 	if err := writePrefs(next); err != nil {
-		a.status = "设置保存失败：" + err.Error()
+		a.status = locales.SavingSettingsFailed(problemText(err))
 		return false
 	}
 	a.prefs = next
@@ -117,9 +118,9 @@ func (a *application) checkExtension(version string) {
 
 func (a *application) finishRegistration(version string, err error) {
 	if err != nil {
-		a.status = "登记壁纸扩展失败：" + err.Error()
+		a.status = locales.ExtensionRegistrationFailed(problemText(err))
 	} else if a.launchedVersion(version) {
-		a.repairWallpaper("已更新到 "+version+"，正在重新载入壁纸", time.Now())
+		a.repairWallpaper(locales.ReloadAfterUpdate(version), time.Now())
 	}
 	a.invalidate()
 }
@@ -181,9 +182,9 @@ func updateAvailable() string {
 
 // updateDetail describes the version running and what the last check found.
 func updateDetail() string {
-	text := "当前版本 " + mygo.App.Version() + " · 每天自动检查一次，有新版本时先询问再安装"
+	version := mygo.App.Version()
 	if v := updateAvailable(); v != "" {
-		text = "有新版本 " + v + "，点「检查更新」安装 · 当前版本 " + mygo.App.Version()
+		return locales.UpdateFound(v, version)
 	}
-	return text
+	return locales.UpdateDetail(version)
 }

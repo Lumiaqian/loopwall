@@ -1,11 +1,11 @@
 package main
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/ui"
 )
@@ -74,21 +74,22 @@ func (a *application) libraryView(c *ui.Context) {
 	for _, m := range a.config.Media {
 		totalBytes += a.mediaSize(m)
 	}
-	subtitle := fmt.Sprintf("%d 个视频 · %d 个在轮播中 · 原画质，静音播放", len(a.config.Media), inList)
+	theme := themeDisplayName(a.config.ActiveTheme)
+	subtitle := locales.LibrarySummary(len(a.config.Media), inList, theme)
 	if totalBytes > 0 {
-		subtitle = fmt.Sprintf("%d 个视频 · %d 个在轮播中 · 共 %s · 原画质，静音播放", len(a.config.Media), inList, sizeText(totalBytes))
+		subtitle = locales.LibrarySummaryWithSize(len(a.config.Media), inList, sizeText(totalBytes), theme)
 	}
-	importLabel := "导入视频"
+	importLabel := locales.ImportVideos()
 	if a.importing {
-		importLabel = "正在查找视频…"
+		importLabel = locales.ScanningVideos()
 		if a.importTotal > 0 {
-			importLabel = "导入中…"
+			importLabel = locales.Importing()
 		}
 	}
 	importAction := func(c *ui.Context) {
-		glassButton(c, iconImport, importLabel, true).Disabled(a.choosingImport || a.importing).OnClick(a.chooseImport)
+		glassButton(c, "import", iconImport, importLabel, true).Disabled(a.choosingImport || a.importing).OnClick(a.chooseImport)
 	}
-	pageFrame(c, "资料库", subtitle+" · 当前主题："+a.config.ActiveTheme, func() {
+	pageFrame(c, locales.Library(), subtitle, func() {
 		if len(a.config.Media) == 0 {
 			return
 		}
@@ -99,7 +100,7 @@ func (a *application) libraryView(c *ui.Context) {
 		filtered := data.filtered
 		if len(a.config.Media) == 0 {
 			empty := func() {
-				emptyState(c, iconFilm, "还没有视频", "把视频或文件夹拖到这里，或点下方按钮导入。支持 MP4、MOV、M4V，原画质复制，不重新编码。", func() {
+				emptyState(c, iconFilm, locales.LibraryEmpty(), locales.LibraryEmptyDetail(), func() {
 					importAction(c)
 				})
 			}
@@ -125,8 +126,8 @@ func (a *application) libraryView(c *ui.Context) {
 				a.libraryToolbar(c)
 			})
 			if len(filtered) == 0 {
-				emptyState(c, iconSearch, "没有匹配的视频", "换个关键词或切换筛选条件。", func() {
-					glassButton(c, nil, "重置筛选", false).OnClick(func() {
+				emptyState(c, iconSearch, locales.NoMatchingVideos(), locales.NoMatchingVideosDetail(), func() {
+					glassButton(c, "reset-filters", nil, locales.ResetFilters(), false).OnClick(func() {
 						a.libraryQuery = ""
 						a.libraryFilter = libraryFilterAll
 					})
@@ -149,16 +150,16 @@ func (a *application) libraryToolbar(c *ui.Context) {
 		current.fillContent(c, ui.Row(c).Grow(1).MinWidth(140).Height(tahoe.TextSize(c, segmentTrackHeight)).Padding(0, 12).Gap(8).AlignItems(ui.Center).Radius(999)).
 			Children(func() {
 				drawIcon(c, iconSearch, 14, t.TextMuted)
-				in := ui.TextInputBase(c, &a.libraryQuery).Search().Grow(1).MinWidth(0).
-					Placeholder("搜索视频…").Label("搜索资料库").FocusBind(&a.focus, focusSearch)
+				in := ui.TextInputBase(c.Key("library-search"), &a.libraryQuery).Search().Grow(1).MinWidth(0).
+					Placeholder(locales.SearchVideos()).Label(locales.SearchLibrary()).FocusBind(&a.focus, focusSearch)
 				if in.Shortcut(0, ui.KeyEscape) && a.libraryQuery != "" {
 					a.libraryQuery = ""
 				}
 				if a.libraryQuery != "" {
-					iconButton(c, iconX, "清除搜索").OnClick(func() { a.libraryQuery = "" })
+					iconButton(c, "clear-search", iconX, locales.ClearSearch()).OnClick(func() { a.libraryQuery = "" })
 				}
 			})
-		glassSegmented(c, &a.libraryFilter, "筛选资料库", "全部", "轮播中", "未轮播")
+		glassSegmented(c, "library-filter", &a.libraryFilter, locales.FilterLibrary(), locales.FilterAll(), locales.FilterQueued(), locales.FilterNotQueued())
 	})
 }
 
@@ -166,8 +167,8 @@ func (a *application) wallpaperEnableBanner(c *ui.Context) {
 	t := c.Theme()
 	current.fillContent(c, ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(10, 14).Radius(14).FillWidth()).Children(func() {
 		drawIcon(c, iconMonitor, 16, t.Accent)
-		ui.Text(c, "尚未在显示器启用「Loopwall 轮播」，前往系统墙纸设置选择即可开始播放").FontSize(tahoe.TextSize(c, 12)).Grow(1).MinWidth(0)
-		glassButton(c, iconExternal, "系统墙纸设置", false).OnClick(openWallpaperSettings)
+		ui.Text(c, locales.EnableWallpaperNotice()).FontSize(tahoe.TextSize(c, 12)).Grow(1).MinWidth(0)
+		glassButton(c, "open-wallpaper-settings", iconExternal, locales.WallpaperSettings(), false).OnClick(openWallpaperSettings)
 	})
 }
 
@@ -177,13 +178,13 @@ func (a *application) importProgressBanner(c *ui.Context) {
 	frac := float64(a.importDone) / float64(a.importTotal)
 	current.fillContent(c, ui.Column(c).Gap(8).Padding(12, 14).Radius(14).FillWidth()).Children(func() {
 		ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-			ui.Spinner(c).Label("正在导入")
-			ui.Text(c, fmt.Sprintf("正在导入第 %d / %d 个…", n, a.importTotal)).FontWeight(600)
+			ui.Spinner(c).Label(locales.ImportingLabel())
+			ui.Text(c, locales.ImportingVideo(n, a.importTotal)).FontWeight(600)
 			if a.importCurrent != "" {
 				ui.Text(c, a.importCurrent).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
 			}
 		})
-		ui.Progress(c, frac).FillWidth().Label("导入进度")
+		ui.Progress(c, frac).FillWidth().Label(locales.ImportProgress())
 	})
 }
 
@@ -196,7 +197,7 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry, order int) 
 	card.Children(func() {
 		// Thumbnail with playlist order, live playing badge, and duration.
 		thumb := ui.ButtonBase(c.Key("preview-"+m.ID)).Grow(1).MinHeight(0).Radius(10).Clip().Background(t.Surface).Cursor(ui.CursorPointer).
-			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.12)).Label("预览 " + m.Name)
+			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.12)).Label(locales.PreviewVideo(m.Name))
 		if thumb.Clicked() {
 			a.previewMedia(m)
 		}
@@ -220,49 +221,50 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry, order int) 
 				})
 			}
 			if inPlaylist {
-				playlistBadge(c, fmt.Sprintf("#%d 轮播", order)).Absolute().Top(8).Left(8)
+				playlistBadge(c, locales.PlaylistPosition(order)).Absolute().Top(8).Left(8)
 			}
 			if playing := a.playingOn(m.ID); len(playing) > 0 {
 				mediaSurface(c, ui.Row(c).PassThrough().Gap(5).AlignItems(ui.Center).Padding(3, 9).Radius(999)).
-					Absolute().Bottom(8).Left(8).Tooltip("正在播放：" + strings.Join(playing, "、")).
+					Absolute().Bottom(8).Left(8).Tooltip(locales.PlayingOnDisplays(strings.Join(playing, locales.ListSeparator()))).
 					Children(func() {
 						ui.Box(c).Size(6, 6).Radius(3).Background(t.Success)
-						ui.Text(c, "播放中").FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
+						ui.Text(c, locales.Playing()).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
 					})
 			}
 			mediaPill(c, clock(m.DurationSeconds)).Absolute().Bottom(8).Right(8)
 		})
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			if a.selected == m.ID {
-				in := ui.TextInput(c, &a.rename).Grow(1).Radius(999).Label("视频名称").
+				in := ui.TextInput(c.Key("rename-video"), &a.rename).Grow(1).Radius(999).Label(locales.VideoName()).
 					Bind(&a.renameHandle).FocusBind(&a.focus, focusRename).OnSubmit(func() { a.commitRename(m.ID) })
 				if in.Shortcut(0, ui.KeyEscape) {
 					a.cancelRename()
 				}
-				iconButton(c, iconCheck, "保存名称").Disabled(strings.TrimSpace(a.rename) == "").OnClick(func() { a.commitRename(m.ID) })
-				iconButton(c, iconX, "取消").OnClick(a.cancelRename)
+				iconButton(c, "save-name", iconCheck, locales.SaveName()).Disabled(strings.TrimSpace(a.rename) == "").OnClick(func() { a.commitRename(m.ID) })
+				iconButton(c, "cancel-rename", iconX, locales.Cancel()).OnClick(a.cancelRename)
 				return
 			}
 			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-				nameEl := current.onBackdrop(c, ui.Text(c, m.Name).FontSize(tahoe.TextSize(c, 13)).FontWeight(600).SingleLine(), false).Tooltip("双击重命名")
+				nameEl := current.onBackdrop(c, ui.Text(c, m.Name).FontSize(tahoe.TextSize(c, 13)).FontWeight(600).SingleLine(), false).Tooltip(locales.DoubleClickRename())
 				if nameEl.DoubleClicked() {
 					a.startRename(m)
 				}
-				meta := fmt.Sprintf("%s · %s fps", resolution(m.Width, m.Height), trimFloat(m.FrameRate))
+				res, rate := resolution(m.Width, m.Height), trimFloat(m.FrameRate)
+				meta := locales.VideoFacts(res, rate)
 				if sz := a.mediaSize(m); sz > 0 {
-					meta += " · " + sizeText(sz)
+					meta = locales.VideoFactsWithSize(res, rate, sizeText(sz))
 				}
 				if on := a.pinnedOn(m.ID); len(on) > 0 {
-					meta += " · 固定在 " + strings.Join(on, "、")
+					meta = locales.PinnedToDisplays(meta, strings.Join(on, locales.ListSeparator()))
 				}
 				current.onBackdrop(c, ui.Text(c, meta).FontSize(tahoe.TextSize(c, 11)).SingleLine(), true)
 			})
 			if inPlaylist {
-				iconButton(c, iconCheck, "移出轮播").TextColor(t.Accent).OnClick(func() { a.togglePlaylist(m.ID) })
+				iconButton(c, "toggle-playlist", iconCheck, locales.RemoveFromPlaylist()).TextColor(t.Accent).OnClick(func() { a.togglePlaylist(m.ID) })
 			} else {
-				iconButton(c, iconPlus, "加入轮播").OnClick(func() { a.togglePlaylist(m.ID) })
+				iconButton(c, "toggle-playlist", iconPlus, locales.AddToPlaylist()).OnClick(func() { a.togglePlaylist(m.ID) })
 			}
-			iconButton(c, iconMore, "更多").Menu(func(menu *ui.Menu) {
+			iconButton(c, "media-menu", iconMore, locales.More()).Menu(func(menu *ui.Menu) {
 				a.mediaMenu(menu, m, inPlaylist)
 			})
 		})
@@ -270,20 +272,20 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry, order int) 
 }
 
 func (a *application) mediaMenu(menu *ui.Menu, m catalog.MediaEntry, inPlaylist bool) {
-	if menu.Item("预览").Chosen() {
+	if menu.Item(locales.Preview()).ID("preview").Chosen() {
 		a.previewMedia(m)
 	}
-	if menu.Item("重命名…").Chosen() {
+	if menu.Item(locales.Rename()).ID("rename").Chosen() {
 		a.startRename(m)
 	}
-	toggleLabel := "加入轮播"
+	toggleLabel := locales.AddToPlaylist()
 	if inPlaylist {
-		toggleLabel = "移出轮播"
+		toggleLabel = locales.RemoveFromPlaylist()
 	}
-	if menu.Item(toggleLabel).Chosen() {
+	if menu.Item(toggleLabel).ID("toggle-playlist").Chosen() {
 		a.togglePlaylist(m.ID)
 	}
-	menu.Submenu("设为壁纸", func(sub *ui.Menu) {
+	menu.Submenu(locales.SetAsWallpaper(), func(sub *ui.Menu) {
 		for _, d := range a.displays {
 			on := a.config.Playlist.Pins[d.Identifier] == m.ID
 			if sub.Item(d.Name).ID("wall-" + d.Identifier).Checked(on).Chosen() {
@@ -295,12 +297,12 @@ func (a *application) mediaMenu(menu *ui.Menu, m catalog.MediaEntry, inPlaylist 
 			}
 		}
 		sub.Separator()
-		if sub.Item("所有显示器").Chosen() {
+		if sub.Item(locales.AllDisplays()).ID("wall-all").Chosen() {
 			a.pinAll(m.ID)
 		}
-	}).Disabled(len(a.displays) == 0)
+	}).ID("wallpaper-displays").Disabled(len(a.displays) == 0)
 	menu.Separator()
-	if menu.Item("从资料库删除…").Danger().Chosen() {
+	if menu.Item(locales.DeleteFromLibrary()).ID("delete-video").Danger().Chosen() {
 		a.deleteMedia(m)
 	}
 }

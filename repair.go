@@ -16,6 +16,7 @@ import (
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/internal/platform"
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/egoist/mygo"
 )
 
@@ -76,7 +77,7 @@ func verifyRepairBundle(app string) error {
 	for _, bundle := range []struct{ path, id string }{{app, "local.lumiaqian.loopwall"}, {filepath.Join(app, extensionRelative), catalog.ExtensionID}} {
 		id, err := repairCommand("/usr/bin/plutil", "-extract", "CFBundleIdentifier", "raw", filepath.Join(bundle.path, "Contents/Info.plist"))
 		if err != nil || strings.TrimSpace(id) != bundle.id {
-			return fmt.Errorf("无法核实 Loopwall 身份：%s", bundle.path)
+			return errors.New(locales.CannotVerifyAppIdentity(bundle.path))
 		}
 	}
 	_, err := repairCommand("/usr/bin/codesign", "--verify", "--deep", "--strict", app)
@@ -112,7 +113,7 @@ func currentRepairProcesses() (repairProcesses, error) {
 			p.agent = pid
 		case filepath.Base(path) == "LoopwallExtension":
 			if p.extension != 0 {
-				return p, errors.New("有多个壁纸扩展正在运行，无法确定来源")
+				return p, errors.New(locales.MultipleWallpaperExtensions())
 			}
 			p.extension, p.path = pid, path
 		}
@@ -130,16 +131,16 @@ func launchSelection(agent int) string {
 // itself as the repair target. A development copy cannot displace it.
 func prepareRepair(app, home string, p repairProcesses) error {
 	if app != "/Applications/Loopwall.app" && app != filepath.Join(home, "Applications/Loopwall.app") {
-		return errors.New("请从应用程序目录打开正式版 Loopwall")
+		return errors.New(locales.OpenInstalledLoopwall())
 	}
 	if canonicalPath(filepath.Join(app, extensionRelative)) != filepath.Join(app, extensionRelative) {
-		return errors.New("正式版扩展路径包含重定向")
+		return errors.New(locales.RedirectedExtensionPath())
 	}
 	if p.agent == 0 {
-		return errors.New("未找到当前用户的墙纸服务")
+		return errors.New(locales.WallpaperServiceMissing())
 	}
 	if p.extension != 0 && p.path != filepath.Join(app, extensionExecutable) {
-		return errors.New("其他位置的壁纸扩展正在运行，已保留该副本")
+		return errors.New(locales.OtherExtensionRunning())
 	}
 	if err := verifyRepairBundle(app); err != nil {
 		return err
@@ -167,7 +168,7 @@ func prepareRepair(app, home string, p repairProcesses) error {
 		return err
 	}
 	if !registeredAt(out, ext) {
-		return errors.New("系统尚未确认正式版扩展登记")
+		return errors.New(locales.RegistrationUnconfirmed())
 	}
 	return nil
 }
@@ -188,74 +189,74 @@ var beginWallpaperRepair = func(a *application) {
 
 func (a *application) startWallpaperRepair() {
 	if a.repairing {
-		a.status = "正在验证各屏播放进度，请稍候"
+		a.status = locales.RepairAlreadyVerifying()
 		return
 	}
 	if time.Since(a.repairedAt) < repairSettle {
-		a.status = "墙纸服务刚完成修复操作，请稍后再试"
+		a.status = locales.RepairJustFinished()
 		return
 	}
 	a.repairedAt = time.Now()
 	a.repairing = true
-	a.status = "正在核对正式版登记和各屏播放状态…"
+	a.status = locales.RepairChecking()
 	beginWallpaperRepair(a)
 }
 
 func runWallpaperRepair(root string, displays []platform.DisplayInfo) string {
 	app, err := appBundle()
 	if err != nil {
-		return err.Error()
+		return problemText(err)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return err.Error()
+		return problemText(err)
 	}
 	before, err := currentRepairProcesses()
 	if err != nil {
-		return err.Error()
+		return problemText(err)
 	}
 	if err = prepareRepair(app, home, before); err != nil {
-		return "修复未重启墙纸服务：" + err.Error()
+		return locales.RepairAborted(problemText(err))
 	}
 	current, err := currentRepairProcesses()
 	if err != nil || current != before {
-		return "墙纸进程已变化，请稍后再试"
+		return locales.WallpaperProcessesChanged()
 	}
 	started := time.Now()
 	if err = syscall.Kill(before.agent, syscall.SIGTERM); err != nil {
-		return "重启墙纸服务失败：" + err.Error()
+		return locales.RestartWallpaperFailed(problemText(err))
 	}
 	var previous catalog.Runtime
 	var pid int
 	since := started
-	detail := "等待系统启动正式版扩展；请确认已在系统墙纸设置中启用 Loopwall，并在亮屏解锁后查看"
+	detail := locales.WaitingForInstalledExtension()
 	for time.Since(started) < 45*time.Second {
 		time.Sleep(2 * time.Second)
 		p, err := currentRepairProcesses()
 		if err != nil {
-			return err.Error()
+			return problemText(err)
 		}
 		if p.extension != 0 && p.path != filepath.Join(app, extensionExecutable) {
-			return "系统启动了其他位置的扩展，未确认恢复：" + p.path
+			return locales.RepairOtherExtension(p.path)
 		}
 		if pid != p.extension {
 			previous = catalog.Runtime{}
 			pid = p.extension
 			since = time.Now()
-			detail = "等待系统重新启动扩展，请确认显示器已唤醒、解锁并启用 Loopwall"
+			detail = locales.WaitingForExtensionRestart()
 		}
 		if p.agent == 0 || p.agent == before.agent || pid == 0 || pid == before.extension {
 			continue
 		}
 		r, err := catalog.ReadRuntime(root)
 		if err != nil {
-			detail = "正式版已启动，无法读取播放报告：" + err.Error()
+			detail = locales.RepairRuntimeReadFailed(problemText(err))
 			continue
 		}
 		now := time.Now()
 		stamp := time.Unix(0, int64(r.UpdatedAtUnix*1e9))
 		if !freshRepairSample(stamp, since, now) {
-			detail = "正式版已启动，等待重启后的播放报告；若已休眠或锁屏，请唤醒并解锁"
+			detail = locales.WaitingForPlaybackReport()
 			continue
 		}
 
@@ -271,9 +272,9 @@ func runWallpaperRepair(root string, displays []platform.DisplayInfo) string {
 	}
 	p, err := currentRepairProcesses()
 	if err == nil && p.agent != 0 && p.agent != before.agent && p.extension == 0 && trashBundle(launchSelection(p.agent), home) != "" {
-		return "系统又选择了废纸篓中的旧副本。再次点修复可处理该副本"
+		return locales.OldExtensionInTrash()
 	}
-	return "验证超时：" + detail
+	return locales.RepairTimedOut(detail)
 }
 
 func freshRepairSample(stamp, since, now time.Time) bool {
@@ -284,33 +285,33 @@ func repairProgress(displays []platform.DisplayInfo, prev, cur catalog.Runtime) 
 
 	switch {
 	case cur.DisplaysAsleep:
-		return "正式版已启动；显示器休眠，唤醒后可核对播放", true
+		return locales.RepairedDisplayAsleep(), true
 	case cur.ScreenLocked:
-		return "正式版已启动；屏幕已锁定，解锁后可核对桌面播放", true
+		return locales.RepairedScreenLocked(), true
 	case cur.PowerSavingActive:
-		return "正式版已启动；省电模式正在暂停播放", true
+		return locales.RepairedPowerSaving(), true
 	}
 	if len(displays) == 0 {
-		return "等待系统报告已连接的显示器", false
+		return locales.WaitingForDisplayList(), false
 	}
 	var messages []string
 	all := true
 	for _, d := range displays {
-		status := "等待系统展示；请确认该屏已唤醒、解锁并启用 Loopwall"
+		status := locales.RepairWaitingForDisplay()
 		moving := false
 		if slices.Contains(cur.ActiveDisplayKeys, d.Identifier) {
-			status = "已活跃，等待播放进度"
+			status = locales.RepairWaitingForProgress()
 			v := activeProgress(prev, d.Identifier)
 			c := activeProgress(cur, d.Identifier)
 			moving = prev.UpdatedAtUnix < cur.UpdatedAtUnix && v != nil && c != nil && c.VideoID == v.VideoID && (c.PositionSeconds > v.PositionSeconds || c.ItemElapsedSeconds > v.ItemElapsedSeconds)
 		}
 		if moving {
-			status = "播放进度已推进"
+			status = locales.RepairPlaybackAdvanced()
 		}
-		messages = append(messages, d.Name+"："+status)
+		messages = append(messages, locales.DisplayStatus(d.Name, status))
 		all = all && moving
 	}
-	return strings.Join(messages, "；"), all
+	return strings.Join(messages, locales.StatusSeparator()), all
 }
 
 // Use the extension's measured desktop timeline, never the UI's extrapolated counter.

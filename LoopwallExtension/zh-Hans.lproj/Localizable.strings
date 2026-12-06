@@ -1,0 +1,11 @@
+"openLoopwall" = "打开 Loopwall";
+"playlistName" = "Loopwall 轮播";
+"playlistDescription" = "各屏独立续播 · 在 Loopwall 中编辑列表";
+"addVideo" = "添加视频";
+"keepDisplayAwake" = "Loopwall 接电锁屏播放";
+"surfaceUnavailable" = "无法连接壁纸画面";
+"surfaceCreationFailed" = "无法创建壁纸画面";
+"decodeFailed" = "无法解码：%1$@（%2$@）";
+"nativeDecodeFailed" = "原生解码失败";
+"noPlayableVideos" = "播放列表为空或没有可播放的视频，保留末帧";
+"unverifiedCallers" = "有 %lld 次连接无法验证来源，已放行（系统接口变化？）";

@@ -16,6 +16,7 @@ import (
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/internal/platform"
 	"github.com/Lumiaqian/loopwall/internal/share"
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -29,7 +30,7 @@ type sharing struct {
 	server *share.Server
 	client *share.Client
 	name   string // this Mac's name on the network
-	err    string // why sharing could not start, if it could not
+	err    error  // why sharing could not start, if it could not
 
 	// browsing is read by the ticker, off the main thread.
 	browsing atomic.Bool
@@ -63,11 +64,11 @@ const localNetworkSettings = "x-apple.systempreferences:com.apple.preference.sec
 func publishNote(st platform.SharingStatus, name string) (string, bool) {
 	switch {
 	case st.AdvertiseError != "":
-		return "其他 Mac 暂时看不到这台：" + st.AdvertiseError + "，会自动重试", true
+		return locales.ShareAnnounceFailed(bonjourProblem(st.AdvertiseError)), true
 	case st.Advertised:
-		return "其他 Mac 的「附近的 Mac」里会出现「" + name + "」", false
+		return locales.ShareAnnounced(name), false
 	default:
-		return "正在发布到局域网…", false
+		return locales.PublishingShare(), false
 	}
 }
 
@@ -75,9 +76,9 @@ func publishNote(st platform.SharingStatus, name string) (string, bool) {
 func browseProblem(st platform.SharingStatus) string {
 	if st.Browsing == "waiting" || st.Browsing == "failed" {
 		if st.BrowseError == "" {
-			return "等待网络"
+			return locales.WaitingForNetwork()
 		}
-		return st.BrowseError
+		return bonjourProblem(st.BrowseError)
 	}
 	return ""
 }
@@ -92,7 +93,7 @@ type remote struct {
 // pull is a video being downloaded from a peer.
 type pull struct {
 	done, total int64
-	err         string
+	err         error
 	cancel      context.CancelFunc
 }
 
@@ -105,7 +106,7 @@ func (a *application) setupSharing() {
 		st, err = share.OpenStore(filepath.Dir(path))
 	}
 	if err != nil {
-		a.status = "局域网共享不可用：" + err.Error()
+		a.status = locales.ShareSetupFailed(problemText(err))
 		return
 	}
 	name, _ := a.host.ComputerName()
@@ -127,7 +128,7 @@ func (a *application) startSharing() {
 	if s == nil || s.server.Port() != 0 {
 		return
 	}
-	s.err = ""
+	s.err = nil
 	port, err := s.server.Start(":0")
 	if err == nil {
 		if err = a.host.Advertise(s.name, int64(port), s.store.Device()); err != nil {
@@ -135,7 +136,7 @@ func (a *application) startSharing() {
 		}
 	}
 	if err != nil {
-		s.err = err.Error()
+		s.err = err
 	}
 }
 
@@ -146,7 +147,7 @@ func (a *application) stopSharing() {
 	}
 	_ = a.host.StopAdvertising()
 	_ = s.server.Stop()
-	s.err = ""
+	s.err = nil
 }
 
 // setSharing turns sharing this library on or off, and remembers it.
@@ -170,10 +171,7 @@ func (a *application) setLegacyPairing(on bool) {
 }
 
 func (a *application) saveShareSettings() {
-	a.shareSaveError = ""
-	if err := writePrefs(a.prefs); err != nil {
-		a.shareSaveError = "共享设置已在本次运行生效，但保存失败。重新启动可能恢复原设置：" + err.Error()
-	}
+	a.shareSaveError = writePrefs(a.prefs)
 }
 
 // copyPairingCode puts the code this Mac shows on the clipboard and arms
@@ -389,10 +387,10 @@ func (a *application) pair(p share.Peer) {
 		mygo.RunOnMain(func() {
 			s.pairing[p.Device] = false
 			if err != nil {
-				a.status = "配对失败：" + friendly(err)
+				a.status = locales.PairingFailed(friendly(err))
 			} else {
 				*s.code(p.Device) = ""
-				a.status = "已与「" + p.Name + "」配对，双方都可以导入对方的视频"
+				a.status = locales.PairedWith(p.Name)
 				delete(s.remotes, p.Device)
 				a.listRemote(p)
 			}
@@ -464,7 +462,7 @@ func pairingInputFeedback(raw string) (kind pairingHintKind, text string, canSub
 		return pairingHintNone, "", false
 	}
 	if share.IsLegacyCode(cleaned) {
-		return pairingHintValid, "六位安全配对码", true
+		return pairingHintValid, locales.SixDigitCodeValid(), true
 	}
 	compact := strings.NewReplacer(" ", "", "-", "", "\t", "").Replace(cleaned)
 	if compact == "" {
@@ -476,7 +474,7 @@ func pairingInputFeedback(raw string) (kind pairingHintKind, text string, canSub
 		isDigit := ch >= '0' && ch <= '9'
 		isLetter := (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
 		if !isDigit && !isLetter {
-			return pairingHintWarning, "配对码只能包含字母、数字和连字符", false
+			return pairingHintWarning, locales.PairCodeCharacters(), false
 		}
 		if !isDigit {
 			allDigits = false
@@ -488,18 +486,18 @@ func pairingInputFeedback(raw string) (kind pairingHintKind, text string, canSub
 		_, err := share.ParsePairCode(cleaned)
 		switch {
 		case err == nil:
-			return pairingHintValid, "配对码格式正确", true
+			return pairingHintValid, locales.PairCodeValid(), true
 		case errors.Is(err, share.ErrCodeTypo):
-			return pairingHintWarning, share.ErrCodeTypo.Error(), false
+			return pairingHintWarning, locales.PairCodeTypo(), false
 		default:
-			return pairingHintWarning, share.ErrCodeFormat.Error(), false
+			return pairingHintWarning, locales.PairCodeFormat(), false
 		}
 	case n > 32:
-		return pairingHintWarning, fmt.Sprintf("已输入 %d 位，超出 32 位配对码长度", n), false
+		return pairingHintWarning, locales.PairCodeTooLong(n), false
 	case allDigits && n < 6:
-		return pairingHintProgress, fmt.Sprintf("已输入 %d / 6 位数字", n), false
+		return pairingHintProgress, locales.ShortCodeProgress(n), false
 	default:
-		return pairingHintProgress, fmt.Sprintf("已输入 %d / 32 位", n), false
+		return pairingHintProgress, locales.FullCodeProgress(n), false
 	}
 }
 
@@ -528,7 +526,7 @@ func (a *application) unpairDevice(device string) {
 		mygo.RunOnMain(func() {
 			delete(s.remotes, device)
 			if err != nil {
-				a.status = "已在本机取消配对；未能通知对方：" + friendly(err)
+				a.status = locales.UnpairNotifyFailed(friendly(err))
 			}
 			a.invalidate()
 		})
@@ -550,7 +548,7 @@ func (a *application) pulled(p share.Peer, id string) (catalog.MediaEntry, bool)
 func (a *application) pullVideo(p share.Peer, it share.Item) {
 	s := a.share
 	key := p.Device + "/" + it.ID
-	if pl := s.pulls[key]; pl != nil && pl.err == "" {
+	if pl := s.pulls[key]; pl != nil && pl.err == nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -580,7 +578,7 @@ func (a *application) pullVideo(p share.Peer, it share.Item) {
 				delete(s.pulls, key)
 				return
 			case pullFailed:
-				pl.err = friendly(err)
+				pl.err = err
 				return
 			}
 			delete(s.pulls, key)
@@ -588,10 +586,10 @@ func (a *application) pullVideo(p share.Peer, it share.Item) {
 				return
 			}
 			if err := s.store.RecordImport(p.Device, it.ID, m.ID); err != nil {
-				a.status = err.Error()
+				a.status = locales.ShareRecordImportFailed(problemText(err))
 				return
 			}
-			a.status = "已导入「" + m.Name + "」，并加入轮播"
+			a.status = locales.ImportedAndQueued(m.Name)
 		})
 	}()
 }
@@ -622,21 +620,44 @@ const (
 // as a refused or timed out connection, say what likely happened.
 func friendly(err error) string {
 	var netErr net.Error
+	var response share.ResponseError
 	switch {
-	case errors.Is(err, share.ErrNotPaired), errors.Is(err, share.ErrWrongCode), errors.Is(err, share.ErrChangedCertificate),
-		errors.Is(err, share.ErrChangedFile), errors.Is(err, share.ErrStalled), errors.Is(err, share.ErrFingerprintMismatch),
-		errors.Is(err, share.ErrLegacyDenied), errors.Is(err, share.ErrCodeTypo), errors.Is(err, share.ErrCodeFormat):
-		return err.Error()
+	case errors.Is(err, share.ErrNotPaired):
+		return locales.NotPaired()
+	case errors.Is(err, share.ErrWrongCode):
+		return locales.WrongPairCode()
+	case errors.Is(err, share.ErrChangedCertificate):
+		return locales.ChangedPeerCertificate()
+	case errors.Is(err, share.ErrChangedFile):
+		return locales.PeerFileChanged()
+	case errors.Is(err, share.ErrStalled):
+		return locales.DownloadStalled()
+	case errors.Is(err, share.ErrFingerprintMismatch):
+		return locales.PeerIdentityMismatch()
+	case errors.Is(err, share.ErrLegacyDenied):
+		return locales.LegacyPairingDenied()
+	case errors.Is(err, share.ErrCodeTypo):
+		return locales.PairCodeTypo()
+	case errors.Is(err, share.ErrCodeFormat):
+		return locales.PairCodeFormat()
+	case errors.Is(err, share.ErrPAKEUnsupported):
+		return locales.SecureShortPairingUnsupported()
+	case errors.Is(err, share.ErrInvalidPairResponse):
+		return locales.InvalidPairResponse()
+	case errors.Is(err, share.ErrMissingPeerCertificate):
+		return locales.MissingPeerCertificate()
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
-		return "连接超时：对方可能已休眠或离开了这个网络"
+		return locales.ConnectionTimedOut()
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return "连接被拒绝：对方可能已关闭共享"
+		return locales.ConnectionRefused()
 	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET):
-		return "连接中断了，请重试"
+		return locales.ConnectionInterrupted()
+	case errors.As(err, &response):
+		return locales.PeerResponse(response.Status)
 	case errors.As(err, &netErr):
-		return "连不上对方：" + err.Error()
+		return locales.PeerUnreachable(problemText(err))
 	}
-	return err.Error()
+	return problemText(err)
 }
 
 func (a *application) invalidate() {

@@ -25,6 +25,8 @@ Go 是资料库和配置的唯一产品写入方，Swift 扩展是进度的唯�
 
 `runtime.json` 保存 `schemaVersion`、`appliedRevision`、`updatedAtUnix`、`ruleSignature`、`displays`、`activeDisplayKeys`、`openVideoIDs`、`keepAwakeActive`、可选的 `powerSavingActive`、`errors`。`powerSavingActive` 为 true 表示壁纸被省电模式有意暂停，此时 `activeDisplayKeys` 为空不算卡住，管理端不会提示修复。扩展也可报告 `displaysAsleep` 和 `screenLocked`，让管理端在手动修复时解释桌面暂停。每个 `DisplayProgress` 保存 `displayKey`、`videoID`、`positionSeconds`、`itemElapsedSeconds`。
 
+可选的 `errorDetails` 与 `errors` 按顺序对应，提供错误类型及视频名、底层诊断或次数。管理端以当前语言格式化已知类型。早期扩展的报告与未知类型使用 `errors` 原文。
+
 Go 通过同目录临时文件、同步并原子 rename 发布配置；扩展通过 `.atomic` 写运行进度。Darwin 通知 `local.lumiaqian.loopwall.libraryChanged` 通知扩展重读，扩展无进程时由下次启动读取。管理端读取运行进度并标明陈旧状态。
 
 ## 导入与删除

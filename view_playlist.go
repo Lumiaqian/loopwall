@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"math"
 	"slices"
 	"strconv"
@@ -10,32 +9,26 @@ import (
 	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/loopwall/locales"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/ui"
 )
 
-var intervalPresets = []struct {
-	label   string
-	seconds int
-}{
-	{"30 秒", 30},
-	{"1 分钟", 60},
-	{"5 分钟", 300},
-	{"15 分钟", 900},
-}
+var intervalPresets = []int{30, 60, 300, 900}
 
 func (a *application) playlistView(c *ui.Context) {
 	t := c.Theme()
-	pageFrame(c, "播放与显示器", "首次均匀错开，之后每块屏独立续播", func() {
-		glassButton(c, iconExternal, "系统墙纸设置", false).OnClick(openWallpaperSettings)
+	pageFrame(c, locales.PlaybackDisplays(), locales.PlaybackDetail(), func() {
+		glassButton(c, "open-wallpaper-settings", iconExternal, locales.WallpaperSettings(), false).OnClick(openWallpaperSettings)
 	}, func(top float32) {
 		scrollBody(c, top, 0, func() {
 			a.repairBanner(c)
 			a.themeControls(c)
 			// Displays.
 			ui.Column(c).Gap(10).FillWidth().Children(func() {
-				sectionTitle(c, iconMonitor, "显示器")
+				sectionTitle(c, iconMonitor, locales.Displays())
 				if len(a.displays) == 0 {
-					ui.Text(c, "未检测到显示器").TextColor(t.TextMuted)
+					ui.Text(c, locales.NoDisplays()).TextColor(t.TextMuted)
 				}
 				ui.Row(c).Wrap().Gap(14).FillWidth().Children(func() {
 					for _, d := range a.displays {
@@ -43,41 +36,49 @@ func (a *application) playlistView(c *ui.Context) {
 					}
 				})
 				if a.runtimeFresh() {
-					for _, e := range a.runtime.Errors {
+					for i, fallback := range a.runtime.Errors {
+						message := fallback
+						if i < len(a.runtime.ErrorDetails) {
+							message = runtimeErrorText(a.runtime.ErrorDetails[i], fallback)
+						}
 						ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(8, 12).Radius(8).FillWidth().
 							Background(t.Warning.Alpha(0.12)).TextColor(t.Warning).Children(func() {
 							drawIcon(c, iconAlert, t.FontSize, t.Warning)
-							ui.Text(c, e).FontSize(tahoe.TextSize(c, 12)).Grow(1)
+							ui.Text(c, message).FontSize(tahoe.TextSize(c, 12)).Grow(1).MinWidth(0)
 						})
 					}
 				}
 			})
 			// Advance rule.
 			ui.Column(c).Gap(10).FillWidth().Children(func() {
-				sectionTitle(c, iconRepeat, "切换方式")
+				sectionTitle(c, iconRepeat, locales.AdvanceRule())
 				group(c, func() {
-					groupRow(c, "切换时机", "", func() {
+					groupRow(c, locales.AdvanceTiming(), "", func() {
 						mode := 0
 						if a.config.Playlist.AdvanceMode == "duration" {
 							mode = 1
 						}
-						if glassSegmented(c, &mode, "切换时机", "播完一遍", "按时长") {
+						if glassSegmented(c, "advance-timing", &mode, locales.AdvanceTiming(), locales.PlayToEnd(), locales.Timed()) {
 							a.commit(func(cfg *catalog.Config) { cfg.Playlist.AdvanceMode = []string{"end", "duration"}[mode] })
 						}
 					})
 					if a.config.Playlist.AdvanceMode == "duration" {
 						ui.Divider(c)
-						groupRow(c, "每项播放时长", "短于该时长的视频会自动循环", func() {
-							ui.TextInput(c, &a.interval).Width(72).Radius(999).Label("轮播秒数").OnSubmit(a.applyInterval)
-							ui.Text(c, "秒").TextColor(t.TextMuted)
-							glassButton(c, nil, "应用", false).Disabled(strings.TrimSpace(a.interval) == strconv.Itoa(a.config.Playlist.IntervalSeconds)).OnClick(a.applyInterval)
+						groupRow(c, locales.TimePerVideo(), locales.TimePerVideoDetail(), func() {
+							ui.TextInput(c.Key("playback-interval"), &a.interval).Width(72).Radius(999).Label(locales.IntervalSeconds()).OnSubmit(a.applyInterval)
+							ui.Text(c, locales.SecondsUnit()).TextColor(t.TextMuted)
+							glassButton(c, "apply-interval", nil, locales.Apply(), false).Disabled(strings.TrimSpace(a.interval) == strconv.Itoa(a.config.Playlist.IntervalSeconds)).OnClick(a.applyInterval)
 						})
 						ui.Divider(c)
-						groupRow(c, "常用时长", "", func() {
-							for _, preset := range intervalPresets {
-								active := a.config.Playlist.IntervalSeconds == preset.seconds
-								b := ui.ButtonBase(c.Key("preset-"+strconv.Itoa(preset.seconds))).
-									Padding(5, 12).Radius(999).Label(preset.label)
+						groupRow(c, locales.DurationPresets(), "", func() {
+							for _, seconds := range intervalPresets {
+								label := locales.PresetSeconds(seconds)
+								if seconds%60 == 0 {
+									label = locales.PresetMinutes(seconds / 60)
+								}
+								active := a.config.Playlist.IntervalSeconds == seconds
+								b := ui.ButtonBase(c.Key("preset-"+strconv.Itoa(seconds))).
+									Padding(5, 12).Radius(999).Label(label)
 								switch {
 								case active:
 									b.Background(t.Accent.Alpha(0.16)).TextColor(t.Accent)
@@ -89,11 +90,11 @@ func (a *application) playlistView(c *ui.Context) {
 									b.Background(t.Surface).TextColor(t.TextMuted)
 								}
 								b.OnClick(func() {
-									a.interval = strconv.Itoa(preset.seconds)
+									a.interval = strconv.Itoa(seconds)
 									a.applyInterval()
 								})
 								b.Children(func() {
-									ui.Text(c, preset.label).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
+									ui.Text(c, label).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
 								})
 							}
 						})
@@ -104,25 +105,25 @@ func (a *application) playlistView(c *ui.Context) {
 			ui.Column(c).Gap(10).FillWidth().Children(func() {
 				hasMissing := len(a.missingPlaylistIDs()) > 0
 				ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-					sectionTitle(c, iconList, fmt.Sprintf("播放顺序 · %d", len(a.config.Playlist.VideoIDs)))
+					sectionTitle(c, iconList, locales.PlaybackOrder(len(a.config.Playlist.VideoIDs)))
 					ui.Box(c).Grow(1)
 					if len(a.config.Playlist.VideoIDs) > 0 && hasMissing {
-						glassButton(c, iconPlus, "全部加入轮播", false).OnClick(a.addAllToPlaylist)
+						glassButton(c, "add-all", iconPlus, locales.AddAllToPlaylist(), false).OnClick(a.addAllToPlaylist)
 					}
 					if len(a.config.Playlist.VideoIDs) > 0 {
-						glassButton(c, nil, "清空轮播", false).OnClick(a.clearPlaylist)
+						glassButton(c, "clear-playlist", nil, locales.ClearPlaylist(), false).OnClick(a.clearPlaylist)
 					}
 				})
 				if len(a.config.Playlist.VideoIDs) == 0 {
 					group(c, func() {
 						ui.Column(c).Padding(22).Gap(8).Center().FillWidth().Children(func() {
-							ui.Text(c, "列表为空").FontWeight(600)
-							ui.Text(c, "壁纸会保留末帧，前往资料库选择视频加入轮播。").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
+							ui.Text(c, locales.EmptyPlaylist()).FontWeight(600)
+							ui.Text(c, locales.EmptyPlaylistDetail()).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 							ui.Row(c).Gap(8).Center().Margin(4, 0, 0, 0).Children(func() {
 								if len(a.config.Media) > 0 {
-									glassButton(c, iconPlus, "全部加入轮播", false).OnClick(a.addAllToPlaylist)
+									glassButton(c, "add-all", iconPlus, locales.AddAllToPlaylist(), false).OnClick(a.addAllToPlaylist)
 								}
-								glassButton(c, iconLibrary, "前往资料库", false).OnClick(func() { a.section = sectionLibrary })
+								glassButton(c, "go-to-library", iconLibrary, locales.GoToLibrary(), false).OnClick(func() { a.section = sectionLibrary })
 							})
 						})
 					})
@@ -147,20 +148,20 @@ func (a *application) playlistView(c *ui.Context) {
 }
 
 func (a *application) themeControls(c *ui.Context) {
-	sectionTitle(c, iconPlaylist, "轮播主题")
+	sectionTitle(c, iconPlaylist, locales.PlaylistThemes())
 	ui.Row(c).Wrap().Gap(8).FillWidth().Children(func() {
-		glassButton(c, nil, "当前："+a.config.ActiveTheme, false).Menu(func(menu *ui.Menu) {
-			menu.Item(a.config.ActiveTheme).Radio(true)
+		glassButton(c, "choose-theme", nil, locales.ActiveTheme(themeDisplayName(a.config.ActiveTheme)), false).Menu(func(menu *ui.Menu) {
+			menu.Item(themeDisplayName(a.config.ActiveTheme)).ID("active-theme").Radio(true)
 			for i, t := range a.config.OtherThemes {
-				if menu.Item(t.Name).ID("theme-" + t.Name).Chosen() {
+				if menu.Item(themeDisplayName(t.Name)).ID("theme-" + t.Name).Chosen() {
 					a.commit(func(cfg *catalog.Config) { cfg.SwitchTheme(i) })
 				}
 			}
 		})
-		ui.TextInput(c, &a.themeName).Width(150).Label("主题名称").Placeholder("输入主题名称")
+		ui.TextInput(c.Key("theme-name"), &a.themeName).Width(150).Label(locales.ThemeName()).Placeholder(locales.EnterThemeName())
 		name := strings.TrimSpace(a.themeName)
 		unavailable := name == "" || name == a.config.ActiveTheme || slices.ContainsFunc(a.config.OtherThemes, func(t catalog.Theme) bool { return t.Name == name })
-		glassButton(c, iconPlus, "创建并切换", false).Disabled(unavailable).OnClick(func() {
+		glassButton(c, "create-theme", iconPlus, locales.CreateAndSwitch(), false).Disabled(unavailable).OnClick(func() {
 			if a.commit(func(cfg *catalog.Config) {
 				cfg.OtherThemes = append(cfg.OtherThemes, catalog.Theme{Name: name, VideoIDs: []string{}})
 				cfg.SwitchTheme(len(cfg.OtherThemes) - 1)
@@ -168,12 +169,12 @@ func (a *application) themeControls(c *ui.Context) {
 				a.themeName = ""
 			}
 		})
-		glassButton(c, nil, "重命名当前主题", false).Disabled(unavailable).OnClick(func() {
+		glassButton(c, "rename-theme", nil, locales.RenameActiveTheme(), false).Disabled(unavailable).OnClick(func() {
 			if a.commit(func(cfg *catalog.Config) { cfg.ActiveTheme = name }) {
 				a.themeName = ""
 			}
 		})
-		glassButton(c, nil, "删除当前主题", false).Disabled(len(a.config.OtherThemes) == 0).OnClick(func() {
+		glassButton(c, "delete-theme", nil, locales.DeleteActiveTheme(), false).Disabled(len(a.config.OtherThemes) == 0).OnClick(func() {
 			a.commit(func(cfg *catalog.Config) {
 				cfg.SwitchTheme(0)
 				cfg.OtherThemes = slices.Delete(cfg.OtherThemes, 0, 1)
@@ -230,7 +231,7 @@ func (a *application) addAllToPlaylist() {
 			}
 		}
 	}) {
-		a.status = fmt.Sprintf("已将 %d 个视频加入轮播", len(missing))
+		a.status = locales.AddedToPlaylist(len(missing))
 	}
 }
 
@@ -239,7 +240,7 @@ func (a *application) clearPlaylist() {
 		return
 	}
 	if a.commit(func(c *catalog.Config) { c.Playlist.VideoIDs = []string{} }) {
-		a.status = "已清空轮播列表"
+		a.status = locales.PlaylistCleared()
 	}
 }
 
@@ -278,9 +279,9 @@ func (a *application) orderRow(c *ui.Context, i, n int, m catalog.MediaEntry) {
 			controls.Opacity(1)
 		}
 		controls.Children(func() {
-			iconButton(c, iconUp, "上移").Disabled(i == 0).OnClick(func() { a.reorderPlaylist(i, i-1) })
-			iconButton(c, iconDown, "下移").Disabled(i == n-1).OnClick(func() { a.reorderPlaylist(i, i+1) })
-			iconButton(c, iconX, "移出轮播").OnClick(func() { a.togglePlaylist(m.ID) })
+			iconButton(c, "move-up", iconUp, locales.MoveUp()).Disabled(i == 0).OnClick(func() { a.reorderPlaylist(i, i-1) })
+			iconButton(c, "move-down", iconDown, locales.MoveDown()).Disabled(i == n-1).OnClick(func() { a.reorderPlaylist(i, i+1) })
+			iconButton(c, "remove-from-playlist", iconX, locales.RemoveFromPlaylist()).OnClick(func() { a.togglePlaylist(m.ID) })
 		})
 	})
 }
@@ -298,7 +299,7 @@ func (a *application) displayCard(c *ui.Context, key, name string, builtIn bool)
 		}
 		if s.ok {
 			th := ui.ButtonBase(c.Key("disp-preview-"+key)).Size(128, 72).Shrink(0).Radius(7).Clip().
-				Cursor(ui.CursorPointer).Label("预览 " + s.media.Name).Tooltip("预览 " + s.media.Name)
+				Cursor(ui.CursorPointer).Label(locales.PreviewVideo(s.media.Name)).Tooltip(locales.PreviewVideo(s.media.Name))
 			th.Children(func() {
 				thumbBox(c, bm, 128, 72, 7)
 			})
@@ -313,7 +314,7 @@ func (a *application) displayCard(c *ui.Context, key, name string, builtIn bool)
 				drawIcon(c, iconMonitor, c.Theme().FontSize, t.TextMuted)
 				ui.Text(c, name).FontWeight(600).SingleLine().Shrink(1)
 				if builtIn {
-					ui.Badge(c, "内建")
+					ui.Badge(c, locales.BuiltInDisplay())
 				}
 			})
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
@@ -321,11 +322,11 @@ func (a *application) displayCard(c *ui.Context, key, name string, builtIn bool)
 				ui.Text(c, s.title()).FontSize(tahoe.TextSize(c, 12)).SingleLine().Shrink(1)
 			})
 			if s.ok && s.held {
-				ui.Text(c, "省电模式：已暂停，停在当前画面").FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
+				ui.Text(c, locales.PowerSavingHoldingFrame()).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			}
 			if s.ok && s.media.DurationSeconds > 0 {
-				ui.Progress(c, math.Min(1, s.position/s.media.DurationSeconds)).Label("播放进度")
-				ui.Text(c, fmt.Sprintf("%s / %s", clock(s.position), clock(s.media.DurationSeconds))).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
+				ui.Progress(c, math.Min(1, s.position/s.media.DurationSeconds)).Label(locales.PlaybackProgress())
+				ui.Text(c, locales.DisplayTime(clock(s.position), clock(s.media.DurationSeconds))).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			} else {
 				ui.Text(c, s.detail()).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			}
@@ -338,13 +339,13 @@ func (a *application) displayCard(c *ui.Context, key, name string, builtIn bool)
 // the library, looped.
 func (a *application) pinButton(c *ui.Context, key string) {
 	pinned := a.config.Playlist.Pins[key]
-	label := "播放：轮播"
+	label := locales.PlayingPlaylist()
 	if m, ok := a.entry(pinned); ok {
-		label = "固定：" + shorten(m.Name, 14)
+		label = locales.PinnedVideo(shorten(m.Name, 14))
 	}
 	ui.Row(c).Margin(4, 0, 0, 0).Children(func() {
-		glassButton(c, iconPlaylist, label, false).Menu(func(menu *ui.Menu) {
-			if menu.Item("轮播播放列表").Radio(pinned == "").Chosen() {
+		glassButton(c, "pin-display", iconPlaylist, label, false).Menu(func(menu *ui.Menu) {
+			if menu.Item(locales.PlaylistChoice()).ID("display-playlist").Radio(pinned == "").Chosen() {
 				a.pinDisplay(key, "")
 			}
 			menu.Separator()
@@ -404,7 +405,7 @@ func (a *application) pinnedOn(id string) []string {
 func (a *application) applyInterval() {
 	n, e := strconv.Atoi(strings.TrimSpace(a.interval))
 	if e != nil || n < 1 {
-		a.status = "请输入正整数秒"
+		a.status = locales.InvalidInterval()
 		return
 	}
 	a.commit(func(c *catalog.Config) { c.Playlist.IntervalSeconds = n })
@@ -421,10 +422,10 @@ func (a *application) repairBanner(c *ui.Context) {
 		ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(12, 14).FillWidth().Background(t.Warning.Alpha(0.14)).Children(func() {
 			drawIcon(c, iconAlert, 18, t.Warning)
 			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-				ui.Text(c, "壁纸好像停了").FontWeight(600)
-				ui.Text(c, "系统墙纸服务没有响应。修复会重建它，所有显示器的墙纸会闪一下；锁屏时出现属于正常，没在用本壁纸也可以忽略。").FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
+				ui.Text(c, locales.WallpaperStalled()).FontWeight(600)
+				ui.Text(c, locales.WallpaperStalledDetail()).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
 			})
-			glassButton(c, nil, "修复壁纸", true).OnClick(func() { a.startWallpaperRepair() })
+			glassButton(c, "repair-wallpaper", nil, locales.RepairWallpaper(), true).OnClick(func() { a.startWallpaperRepair() })
 		})
 	})
 }

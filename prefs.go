@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -31,15 +32,16 @@ var appearances = []string{"", "light", "dark"}
 // accents are the choices of prefs.Accent. The last, with no color, keeps
 // the desktop's accent.
 var accents = []struct {
-	key, label string
-	color      ui.Color
+	key   string
+	label func() string
+	color ui.Color
 }{
-	{"violet", "紫色", ui.Oklch(0.6, 0.2, 290)},
-	{"blue", "蓝色", ui.Oklch(0.62, 0.17, 255)},
-	{"pink", "粉色", ui.Oklch(0.66, 0.2, 355)},
-	{"orange", "橙色", ui.Oklch(0.65, 0.17, 50)},
-	{"green", "绿色", ui.Oklch(0.62, 0.15, 155)},
-	{"system", "跟随系统", ui.Color{}},
+	{"violet", locales.AccentViolet, ui.Oklch(0.6, 0.2, 290)},
+	{"blue", locales.AccentBlue, ui.Oklch(0.62, 0.17, 255)},
+	{"pink", locales.AccentPink, ui.Oklch(0.66, 0.2, 355)},
+	{"orange", locales.AccentOrange, ui.Oklch(0.65, 0.17, 50)},
+	{"green", locales.AccentGreen, ui.Oklch(0.62, 0.15, 155)},
+	{"system", locales.FollowSystem, ui.Color{}},
 }
 
 func prefsPath() (string, error) {
@@ -112,7 +114,7 @@ func loadPrefs() prefs {
 func (a *application) savePrefs() {
 	mygo.Theme.SetSource(a.prefs.themeSource())
 	if err := writePrefs(a.prefs); err != nil {
-		a.status = "设置保存失败：" + err.Error()
+		a.status = locales.SavingSettingsFailed(problemText(err))
 	}
 }
 

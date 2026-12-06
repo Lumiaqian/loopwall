@@ -109,19 +109,8 @@ jobs:
           MACOS_SIGNING_IDENTITY: ${{ steps.signing.outputs.identity }}
         run: scripts/build-local.sh
 
-      - name: Check host privacy descriptions
-        run: |
-          python3 - <<'PYTHON'
-          import plistlib
-          from pathlib import Path
-
-          path = Path("dist/darwin-arm64/Loopwall.app/Contents/Info.plist")
-          with path.open("rb") as file:
-              info = plistlib.load(file)
-          value = info.get("NSLocalNetworkUsageDescription")
-          if not isinstance(value, str) or not value.strip():
-              raise SystemExit(f"{path}: missing local network usage description")
-          PYTHON
+      - name: Check packaged localizations
+        run: scripts/check-localizations.sh dist/darwin-arm64/Loopwall.app
 
       - name: Package
         id: package

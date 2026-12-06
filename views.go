@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -103,8 +104,8 @@ func dropHint(c *ui.Context, k float32) {
 		pane := ui.Column(c).Gap(10).Padding(28, 40).Radius(28).AlignItems(ui.Center).Opacity(k).Scale(0.94+0.06*k, 0.94+0.06*k)
 		current.fillControl(c, pane, glass.Glass{}).InsetShadow(0, 0, 0, 2, t.Accent.Alpha(0.6)).Children(func() {
 			drawIcon(c, iconImport, 34, t.Accent)
-			ui.Text(c, "松开以导入到资料库").FontSize(tahoe.TextSize(c, 17)).Bold()
-			ui.Text(c, "支持 MP4、MOV、M4V；文件夹会导入其中的全部视频").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
+			ui.Text(c, locales.DropToImport()).FontSize(tahoe.TextSize(c, 17)).Bold()
+			ui.Text(c, locales.DropFormats()).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 		})
 	})
 }
@@ -167,29 +168,29 @@ func (a *application) sidebar(c *ui.Context) {
 	ui.Box(c).Height(titleBarHeight).Shrink(0).DragWindow()
 	ui.Column(c).Padding(0, 16, 14, 18).Gap(2).Children(func() {
 		ui.Text(c, "Loopwall").FontSize(tahoe.TextSize(c, 17)).Bold()
-		ui.Text(c, "本地视频壁纸").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
+		ui.Text(c, locales.LocalVideoWallpaper()).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 	})
 	ui.Column(c).Grow(1).Children(func() {
 		setBadge, setAccent := "", false
 		if updateAvailable() != "" {
-			setBadge, setAccent = "新版本", true
+			setBadge, setAccent = locales.UpdateBadge(), true
 		}
 		glassNav(c, &a.section, []navItem{
-			{id: sectionLibrary, icon: iconLibrary, label: "资料库", badge: strconv.Itoa(len(a.config.Media))},
-			{id: sectionPlay, icon: iconPlaylist, label: "播放与显示器", badge: strconv.Itoa(len(a.config.Playlist.VideoIDs))},
-			{id: sectionNearby, icon: iconNearby, label: "附近的 Mac", badge: a.nearbyBadge()},
-			{id: sectionSetting, icon: iconSettings, label: "设置", badge: setBadge, accentBadge: setAccent},
+			{id: sectionLibrary, icon: iconLibrary, label: locales.Library(), badge: strconv.Itoa(len(a.config.Media))},
+			{id: sectionPlay, icon: iconPlaylist, label: locales.SidebarPlayback(), badge: strconv.Itoa(len(a.config.Playlist.VideoIDs))},
+			{id: sectionNearby, icon: iconNearby, label: locales.NearbyMacs(), badge: a.nearbyBadge()},
+			{id: sectionSetting, icon: iconSettings, label: locales.Settings(), badge: setBadge, accentBadge: setAccent},
 		})
 	})
 	// Live state of each display, always in view.
 	ui.Column(c).Padding(12, 14, 16, 14).Gap(10).Children(func() {
-		ui.Text(c, "正在播放").FontSize(tahoe.TextSize(c, 11)).Bold().TextColor(t.TextMuted)
+		ui.Text(c, locales.NowPlaying()).FontSize(tahoe.TextSize(c, 11)).Bold().TextColor(t.TextMuted)
 		if len(a.displays) == 0 {
-			ui.Text(c, "未检测到显示器").FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
+			ui.Text(c, locales.NoDisplays()).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
 		}
 		if a.wallpaperStalled(time.Now()) {
 			repair := ui.ButtonBase(c.Key("side-repair")).FillWidth().Padding(8, 10).Radius(10).Gap(8).AlignItems(ui.Center).
-				TextColor(t.Warning).Label("修复壁纸")
+				TextColor(t.Warning).Label(locales.RepairWallpaper())
 			switch {
 			case repair.Pressed():
 				repair.Background(t.Warning.Alpha(0.30))
@@ -201,13 +202,13 @@ func (a *application) sidebar(c *ui.Context) {
 			repair.OnClick(func() { a.startWallpaperRepair() })
 			repair.Children(func() {
 				drawIcon(c, iconAlert, 15, c.Theme().Text)
-				ui.Text(c, "修复壁纸").FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
+				ui.Text(c, locales.RepairWallpaper()).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
 			})
 		}
 		for _, d := range a.displays {
 			s := a.displayState(d.Identifier)
 			row := ui.ButtonBase(c.Key("side-"+d.Identifier)).FillWidth().Padding(6, 8).Radius(10).Gap(8).AlignItems(ui.Center).
-				Label(d.Name + "：" + s.short()).Tooltip("查看播放与显示器")
+				Label(locales.DisplayStatus(d.Name, s.short())).Tooltip(locales.ViewPlayback())
 			switch {
 			case row.Pressed():
 				row.Background(t.SurfacePressed)

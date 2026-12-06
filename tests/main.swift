@@ -114,12 +114,16 @@ let goRuntime = try JSONDecoder().decode(RuntimeState.self, from: Data(contentsO
 require(goRuntime.displays[0].displayKey == "display-A" && goRuntime.displays[0].positionSeconds == 61.5, "Go runtime is read in seconds")
 require(goRuntime.displays[0].lastSeenUnix == 1_700_000_000, "Go lastSeenUnix is read")
 require(goRuntime.powerSavingActive == true, "Go powerSavingActive is read")
+require(goRuntime.errorDetails == nil, "runtime reports without structured errors still decode")
 var swiftRuntime = RuntimeState()
 swiftRuntime.powerSavingActive = true
 var savedDisplay = b
 savedDisplay.displayKey = "display-B"
 savedDisplay.lastSeenUnix = 1_700_000_123
 swiftRuntime.displays = [savedDisplay]
+let decodeFailure = RuntimeError(kind: .decodeFailed, name: "sample.mov", detail: "diagnostic")
+swiftRuntime.errors = [decodeFailure.localizedMessage]
+swiftRuntime.errorDetails = [decodeFailure]
 try JSONEncoder().encode(swiftRuntime).write(to: fixtureDirectory.appendingPathComponent("runtime.json"), options: .atomic)
 let display = CGSize(width: 2_560, height: 1_440)
 require(GeometryVerdict.decide(laidOutSize: display, laidOutScale: 2, displaySize: display, displayScale: 2) == .matches, "matching display geometry stays")
@@ -335,7 +339,7 @@ changedStructure = baseStructure; changedStructure.openVideoIDs = []
 require(writeDue(changedStructure, after: 0.1), "a released reader is written at once (it unblocks deletion)")
 changedStructure = baseStructure; changedStructure.videoIDs["A"] = "y"
 require(writeDue(changedStructure, after: 0.1), "a display switching video is written at once")
-changedStructure = baseStructure; changedStructure.errors = ["e"]
+changedStructure = baseStructure; changedStructure.errors = [RuntimeError(kind: .noPlayableVideos)]
 require(writeDue(changedStructure, after: 0.1), "a new error is written at once")
 changedStructure = baseStructure; changedStructure.keepAwakeActive = true
 require(writeDue(changedStructure, after: 0.1), "a keep-awake change is written at once")
@@ -366,10 +370,18 @@ let legacyDecoded = try JSONDecoder().decode(DisplayProgress.self, from: legacyJ
 require(legacyDecoded.lastSeenUnix == nil, "files without lastSeenUnix still decode")
 print("PASS: session pruning")
 
-// Fail-open visibility: no line until a connection was accepted unverified.
-require(PlaylistCadence.unverifiedCallerError(count: 0) == nil, "no line while every caller was verified")
-require(PlaylistCadence.unverifiedCallerError(count: 3) == "有 3 次连接无法验证来源，已放行（系统接口变化？）", "unverified acceptances are reported with their count")
-print("PASS: unverified caller report")
+let extensionResources = URL(filePath: "LoopwallExtension", directoryHint: .isDirectory)
+let english = Bundle(url: extensionResources.appending(path: "en.lproj"))!
+let chinese = Bundle(url: extensionResources.appending(path: "zh-Hans.lproj"))!
+require(WallpaperText.string("playlistName", fallback: "", bundle: english) == "Loopwall Playlist", "English wallpaper tile name")
+require(WallpaperText.string("playlistName", fallback: "", bundle: chinese) == "Loopwall 轮播", "Chinese wallpaper tile name")
+require(decodeFailure.message(in: english) == "Couldn't decode “sample.mov”: diagnostic", "English decode error preserves both arguments")
+require(decodeFailure.message(in: chinese) == "无法解码：sample.mov（diagnostic）", "Chinese decode error preserves both arguments")
+require(PlaylistCadence.unverifiedCallerIssue(count: 0) == nil, "no report while every caller was verified")
+let unverifiedCallers = PlaylistCadence.unverifiedCallerIssue(count: 3)!
+require(unverifiedCallers.message(in: english).contains("accepted: 3"), "English unverified connections include their count")
+require(unverifiedCallers.message(in: chinese).contains("有 3 次连接"), "Chinese unverified connections include their count")
+print("PASS: wallpaper extension localization and runtime error compatibility")
 
 var creationAttempts = 0
 let recovered = try await retryRendererCreation {

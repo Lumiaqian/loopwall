@@ -134,6 +134,21 @@ struct RuntimeState: Codable, Sendable {
     var displaysAsleep: Bool?
     var screenLocked: Bool?
     var errors: [String] = []
+    var errorDetails: [RuntimeError]?
+}
+
+/// Each detail corresponds to the same position in RuntimeState.errors.
+struct RuntimeError: Codable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case decodeFailed
+        case noPlayableVideos
+        case unverifiedCallers
+    }
+
+    var kind: Kind
+    var name: String?
+    var detail: String?
+    var count: Int?
 }
 
 /// Pure timeline driven ONLY by deltas from a renderer's presentation timebase.
