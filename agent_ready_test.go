@@ -260,7 +260,7 @@ func TestGlassSegmentedHomeEndAndRTLViaSDK(t *testing.T) {
 	sel := 0
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Padding(40).Children(func() {
-			glassSegmented(c, &sel, "模式", "甲", "乙", "丙")
+			glassSegmented(c, "test-mode", &sel, "模式", "甲", "乙", "丙")
 		})
 	}, 360, 120)
 

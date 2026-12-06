@@ -20,6 +20,12 @@ scripts/build-local.sh
 
 原生模块规则位于 `internal/platform/AGENTS.md`。修改接口后通过 `go tool mygo native check internal/platform` 生成桥接，不能手改 `platform_native.go` 或 `Platform.mygo.swift`。这些生成文件和构建产品不参加格式检查。
 
+## 本地化
+
+新增文案时同时更新 `locales/zh-Hans.json` 与 `locales/en.json`。在源目录声明参数类型，再运行 `go tool mygo generate`。控件和菜单使用固定 Key 或 ID，展示时调用生成的文案函数。文件名、设备名与用户主题名仍来自数据。早期内置的「默认主题」只在显示时翻译。
+
+`scripts/check-localizations.sh` 检查目录完整性和占位符。构建后传入 `dist/darwin-arm64/Loopwall.app`，可核验包内的双语权限说明和扩展资源。用 `MYGO_LOCALE=en-XA` 试跑伪语言，测试语言保存时移除这个环境变量。验证真实窗口可用独立 Bundle ID、独立资料库和数据目录的宿主测试包，移除扩展并停用注册、迁移和修复入口。
+
 ## 本机验收
 
 真实观察两屏 4K、循环/切换、锁屏、主程序退出、显示器插拔、分辨率变化和睡眠唤醒。接电锁屏亮屏须在旧助手退出后单独测，确认新进程确实持有并释放电源请求。未具备的硬件和未执行的长测在 `docs/VALIDATION.md` 明确标记。

@@ -8,13 +8,7 @@
   "macos": {
     "minimumSystemVersion": "26.0",
     "signingIdentity": "-",
-    "icon": "resources/Loopwall.icon",
-    "infoPlist": {
-      "CFBundleDevelopmentRegion": "zh-Hans",
-      "CFBundleLocalizations": [
-        "zh-Hans"
-      ]
-    }
+    "icon": "resources/Loopwall.icon"
   },
   "urlSchemes": [
     "loopwall"
@@ -24,5 +18,9 @@
     "publicKey": "/6fV7aPcvK0KwGhrbtoepli1SSJYC9MAZRoqrdbrWHw=",
     "github": "Lumiaqian/loopwall",
     "deltas": 0
+  },
+  "i18n": {
+    "dir": "locales",
+    "source": "zh-Hans"
   }
 }

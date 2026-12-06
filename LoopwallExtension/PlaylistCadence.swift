@@ -34,7 +34,7 @@ nonisolated enum PlaylistCadence {
         var openVideoIDs: [String]
         /// Display key → the video it plays.
         var videoIDs: [String: String]
-        var errors: [String]
+        var errors: [RuntimeError]
         var keepAwakeActive: Bool
         var powerSavingActive = false
         var displaysAsleep = false
@@ -57,8 +57,7 @@ nonisolated enum PlaylistCadence {
         }
     }
 
-    /// The runtime error line for connections accepted without a verified peer, if any.
-    static func unverifiedCallerError(count: Int) -> String? {
-        count > 0 ? "有 \(count) 次连接无法验证来源，已放行（系统接口变化？）" : nil
+    static func unverifiedCallerIssue(count: Int) -> RuntimeError? {
+        count > 0 ? RuntimeError(kind: .unverifiedCallers, count: count) : nil
     }
 }

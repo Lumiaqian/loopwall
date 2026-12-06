@@ -534,7 +534,7 @@
 			<key>minimizedProjectReferenceProxies</key>
 			<string>1</string>
 			<key>developmentRegion</key>
-			<string>en</string>
+			<string>zh-Hans</string>
 			<key>knownRegions</key>
 			<array>
 				<string>en</string>

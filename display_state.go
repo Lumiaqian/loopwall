@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -106,36 +107,36 @@ func (s displayState) title() string {
 	if s.ok {
 		return s.media.Name
 	}
-	return "未启用本壁纸"
+	return locales.WallpaperInactive()
 }
 
 func (s displayState) short() string {
 	switch {
 	case s.ok && s.waiting:
-		return "等待系统恢复展示"
+		return locales.WaitingForDisplay()
 	case s.ok && s.held:
-		return "省电模式已暂停"
+		return locales.PlaybackPausedToSavePower()
 	case s.ok:
 		return s.media.Name
 	}
-	return "未启用"
+	return locales.Inactive()
 }
 
 func (s displayState) detail() string {
 	if s.ok && s.waiting {
-		return "等待系统恢复展示"
+		return locales.WaitingForDisplay()
 	}
-	return "在系统墙纸设置中选择「Loopwall 轮播」"
+	return locales.EnablePlaylist()
 }
 
 func (s displayState) trayStatus() (subtitle, badge string) {
 	switch {
 	case s.ok && s.held:
-		return s.media.Name, "已暂停"
+		return s.media.Name, locales.Paused()
 	case s.ok && s.waiting:
-		return s.media.Name, "等待恢复"
+		return s.media.Name, locales.Waiting()
 	case s.ok:
-		return s.media.Name, "播放中"
+		return s.media.Name, locales.Playing()
 	}
-	return "", "未启用"
+	return "", locales.Inactive()
 }

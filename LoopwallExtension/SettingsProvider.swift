@@ -13,21 +13,26 @@ func buildSettingsViewModelsXPC() async -> AnyObject? {
         placeholderThumbnailURL()
     }
     guard let thumbnail else { return makeEmptyGroupsResponse() }
-    let menu = ContextMenu(items: [ContextMenuItem(id: ContextMenuItemID(id: "manage-library"), localizedTitle: "打开 Loopwall", isDestructive: false)])
+    let menu = ContextMenu(items: [ContextMenuItem(
+        id: ContextMenuItemID(id: "manage-library"),
+        localizedTitle: WallpaperText.string("openLoopwall", fallback: "打开 Loopwall"),
+        isDestructive: false,
+    )])
+    let playlistName = WallpaperText.string("playlistName", fallback: "Loopwall 轮播")
     let choiceID = ChoiceID(id: playlistChoiceID, descriptor: ChoiceIDDescriptor(
         provider: ChoiceProviderID(rawValue: bundleID), identifier: playlistChoiceID,
         files: [], configuration: Data(playlistChoiceID.utf8),
     ))
     let item = SettingsItem(
         id: choiceID,
-        localizedName: "Loopwall 轮播",
+        localizedName: playlistName,
         thumbnail: .image(url: thumbnail),
         choice: ChoiceDescriptor(
             id: choiceID,
             provider: ChoiceProviderID(rawValue: bundleID),
             identifier: playlistChoiceID,
-            name: "Loopwall 轮播",
-            localizedDescription: "各屏独立续播 · 在 Loopwall 中编辑列表",
+            name: playlistName,
+            localizedDescription: WallpaperText.string("playlistDescription", fallback: "各屏独立续播 · 在 Loopwall 中编辑列表"),
             thumbnail: .image(url: thumbnail),
             isDownloaded: true,
             options: [],
@@ -75,7 +80,7 @@ private func placeholderThumbnailURL() -> URL? {
 
         let symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 72, weight: .regular)
             .applying(.init(paletteColors: [.white]))
-        if let plus = NSImage(systemSymbolName: "plus.circle.fill", accessibilityDescription: "Add")?
+        if let plus = NSImage(systemSymbolName: "plus.circle.fill", accessibilityDescription: WallpaperText.string("addVideo", fallback: "添加视频"))?
             .withSymbolConfiguration(symbolConfiguration) {
             let plusSize = NSSize(width: 80, height: 80)
             let origin = NSPoint(x: rect.midX - plusSize.width / 2, y: rect.midY - plusSize.height / 2)

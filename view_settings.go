@@ -1,11 +1,12 @@
 package main
 
 import (
-	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"slices"
 	"strings"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/loopwall/locales"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/plugins/updater"
@@ -13,24 +14,30 @@ import (
 )
 
 func (a *application) settingsView(c *ui.Context) {
-	pageFrame(c, "设置", "", nil, func(top float32) {
+	pageFrame(c, locales.Settings(), "", func() {
+		chosen := ""
+		if mygo.App.IsReady() {
+			chosen = mygo.App.ChosenLocale()
+		}
+		languageSetting(c, chosen, mygo.App.SetLocale)
+	}, func(top float32) {
 		scrollBody(c, top, 720, func() {
 			ui.Column(c).Gap(10).FillWidth().Children(func() {
-				sectionTitle(c, iconPalette, "外观")
+				sectionTitle(c, iconPalette, locales.Appearance())
 				group(c, func() {
-					groupRow(c, "模式", "", func() {
+					groupRow(c, locales.AppearanceMode(), "", func() {
 						mode := max(0, slices.Index(appearances, a.prefs.Appearance))
-						if glassSegmented(c, &mode, "外观", "跟随系统", "浅色", "深色") {
+						if glassSegmented(c, "appearance", &mode, locales.Appearance(), locales.FollowSystem(), locales.Light(), locales.Dark()) {
 							a.prefs.Appearance = appearances[mode]
 							a.savePrefs()
 						}
 					})
 					ui.Divider(c)
-					groupRow(c, "强调色", "按钮、开关、选中项和角标的颜色。", func() { a.accentSwatches(c) })
+					groupRow(c, locales.AccentColor(), locales.AccentDetail(), func() { a.accentSwatches(c) })
 				})
 			})
 			ui.Column(c).Gap(10).FillWidth().Children(func() {
-				sectionTitle(c, iconDrop, "液态玻璃")
+				sectionTitle(c, iconDrop, locales.LiquidGlass())
 				group(c, func() {
 					ui.Row(c).Gap(12).Padding(12).FillWidth().AlignItems(ui.Stretch).Children(func() {
 						for i := range looks {
@@ -40,33 +47,33 @@ func (a *application) settingsView(c *ui.Context) {
 				})
 			})
 			ui.Column(c).Gap(10).FillWidth().Children(func() {
-				sectionTitle(c, iconSettings, "通用")
+				sectionTitle(c, iconSettings, locales.General())
 				group(c, func() {
-					switchRow(c, "解锁、拔掉电源或停用本墙纸时自动释放，不改变系统密码要求。", func() {
+					switchRow(c, locales.KeepAwakeDetail(), func() {
 						keepAwake := a.config.Playlist.KeepAwakeWhenLockedOnAC
-						if glassSwitch(c, &keepAwake, "接电锁屏时保持亮屏") {
+						if glassSwitch(c, "keep-awake", &keepAwake, locales.KeepAwake()) {
 							a.commit(func(cfg *catalog.Config) { cfg.Playlist.KeepAwakeWhenLockedOnAC = keepAwake })
 						}
 					})
 					ui.Divider(c)
-					switchRow(c, "用电池、开启低电量模式或机器过热时暂停壁纸，停在当前画面。", func() {
+					switchRow(c, locales.PowerSavingDetail(), func() {
 						powerSaving := a.config.Playlist.PowerSaving
-						if glassSwitch(c, &powerSaving, "省电模式") {
+						if glassSwitch(c, "power-saving", &powerSaving, locales.PowerSaving()) {
 							a.commit(func(cfg *catalog.Config) { cfg.Playlist.PowerSaving = powerSaving })
 						}
 					})
 					ui.Divider(c)
-					switchRow(c, "常驻菜单栏，墙纸服务卡住时自动修复；完全退出也不影响壁纸播放。", func() {
-						if glassSwitch(c, &a.login, "登录时启动管理端") {
+					switchRow(c, locales.OpenAtLoginDetail(), func() {
+						if glassSwitch(c, "open-at-login", &a.login, locales.OpenAtLogin()) {
 							if e := mygo.App.SetOpenAtLogin(a.login); e != nil {
-								a.status = e.Error()
+								a.status = locales.LoginItemFailed(problemText(e))
 								a.login = mygo.App.OpenAtLogin()
 							}
 						}
 					})
 					ui.Divider(c)
-					groupRow(c, "软件更新", updateDetail(), func() {
-						glassButton(c, nil, "检查更新", false).Disabled(!updatesUsed).OnClick(func() {
+					groupRow(c, locales.SoftwareUpdate(), updateDetail(), func() {
+						glassButton(c, "check-updates", nil, locales.CheckForUpdates(), false).Disabled(!updatesUsed).OnClick(func() {
 							if updatesUsed {
 								updater.CheckForUpdates()
 							}
@@ -76,18 +83,18 @@ func (a *application) settingsView(c *ui.Context) {
 			})
 			a.shareSettings(c)
 			ui.Column(c).Gap(10).FillWidth().Children(func() {
-				sectionTitle(c, iconFolder, "启用与资料库")
+				sectionTitle(c, iconFolder, locales.SetupAndLibrary())
 				group(c, func() {
-					groupRow(c, "系统墙纸", "首次使用：在系统墙纸设置中选中「Loopwall 轮播」并应用到需要的显示器。", func() {
-						glassButton(c, iconExternal, "打开", false).OnClick(openWallpaperSettings)
+					groupRow(c, locales.SystemWallpaper(), locales.SystemWallpaperSetup(), func() {
+						glassButton(c, "open-wallpaper-settings", iconExternal, locales.Open(), false).OnClick(openWallpaperSettings)
 					})
 					ui.Divider(c)
-					groupRow(c, "资料库位置", shortPath(a.root), func() {
-						glassButton(c, iconFolder, "在 Finder 中显示", false).OnClick(func() { _ = mygo.Shell.OpenPath(a.root) })
+					groupRow(c, locales.LibraryLocation(), shortPath(a.root), func() {
+						glassButton(c, "reveal-library", iconFolder, locales.RevealInFinder(), false).OnClick(func() { _ = mygo.Shell.OpenPath(a.root) })
 					})
 				})
 			})
-			current.onBackdrop(c, ui.Text(c, strings.TrimSpace("Loopwall "+mygo.App.Version())+" · 基于 Phosphene v1.11.4 · MyGO v0.11.1 · MIT License").FontSize(tahoe.TextSize(c, 11)), true)
+			current.onBackdrop(c, ui.Text(c, locales.AppCredits(strings.TrimSpace("Loopwall "+mygo.App.Version()))).FontSize(tahoe.TextSize(c, 11)), true)
 		})
 	})
 }
@@ -98,7 +105,8 @@ func (a *application) accentSwatches(c *ui.Context) {
 	t := c.Theme()
 	for i, ac := range accents {
 		chosen := ac.key == a.prefs.Accent || (a.prefs.Accent == "" && i == 0)
-		dot := ui.ButtonBase(c.Key("accent-"+ac.key)).Size(22, 22).Radius(11).Label("强调色：" + ac.label).Tooltip(ac.label)
+		name := ac.label()
+		dot := ui.ButtonBase(c.Key("accent-"+ac.key)).Size(22, 22).Radius(11).Label(locales.AccentChoice(name)).Tooltip(name)
 		if ac.color.A > 0 {
 			dot.Background(ac.color)
 		} else {
@@ -123,8 +131,9 @@ func (a *application) accentSwatches(c *ui.Context) {
 func (a *application) lookCard(c *ui.Context, l *look) {
 	t := c.Theme()
 	chosen := l == current
-	card := ui.ButtonBase(c.Key("look-"+l.label)).Grow(1).Width(0).Padding(6, 6, 10, 6).Radius(14).Gap(8).
-		Label("液态玻璃：" + l.label)
+	label := l.label()
+	card := ui.ButtonBase(c.Key("look-"+l.key)).Grow(1).Width(0).Padding(6, 6, 10, 6).Radius(14).Gap(8).
+		Label(locales.LiquidGlassChoice(label))
 	card.Column().AlignItems(ui.Stretch).Justify(ui.Start)
 	if card.Hovered() && !chosen {
 		card.Background(t.SurfaceHover)
@@ -136,13 +145,13 @@ func (a *application) lookCard(c *ui.Context, l *look) {
 		}
 		ui.Column(c).Gap(2).Padding(0, 4).Children(func() {
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-				name := ui.Text(c, l.label).FontWeight(600)
+				name := ui.Text(c, label).FontWeight(600)
 				if chosen {
 					name.TextColor(t.Accent)
 					drawIcon(c, iconCheck, 13, t.Accent)
 				}
 			})
-			ui.Text(c, l.about).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted).MaxLines(2)
+			ui.Text(c, l.about()).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted).MaxLines(2)
 		})
 	})
 	if card.Clicked() && !chosen {

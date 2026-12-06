@@ -35,8 +35,23 @@ var (
 	ErrChangedFile = errors.New("对方的文件已变化，请刷新后重试")
 	// ErrStalled is a download that received nothing for too long: the peer
 	// may have gone to sleep.
-	ErrStalled = errors.New("对方长时间没有发来数据，下载已中断")
+	ErrStalled                = errors.New("对方长时间没有发来数据，下载已中断")
+	ErrInvalidPairResponse    = errors.New("配对失败：对方的回应无效")
+	ErrMissingPeerCertificate = errors.New("对方没有出示证书")
 )
+
+// ResponseError carries the HTTP status of an unexpected response from a peer.
+type ResponseError struct {
+	Status  string
+	Pairing bool
+}
+
+func (e ResponseError) Error() string {
+	if e.Pairing {
+		return "配对失败：" + e.Status
+	}
+	return "对方返回 " + e.Status
+}
 
 // Peer is a Mac sharing its library, as Bonjour found it.
 type Peer struct {
@@ -154,11 +169,11 @@ func (c *Client) pair(ctx context.Context, peer Peer, secret string, matches fun
 		return ErrWrongCode
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("配对失败：%s", resp.Status)
+		return ResponseError{Status: resp.Status, Pairing: true}
 	}
 	var pr pairResponse
 	if err = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&pr); err != nil || pr.Token == "" || seen == "" {
-		return errors.New("配对失败：对方的回应无效")
+		return ErrInvalidPairResponse
 	}
 	return c.store.Pair(peer.Device, Paired{Name: peer.Name, Token: pr.Token, Fingerprint: seen, Verified: matches != nil})
 }
@@ -317,7 +332,7 @@ func (c *Client) request(ctx context.Context, method string, peer Peer, path str
 		return nil, ErrNotPaired
 	default:
 		resp.Body.Close()
-		return nil, fmt.Errorf("对方返回 %s", resp.Status)
+		return nil, ResponseError{Status: resp.Status}
 	}
 }
 
@@ -333,7 +348,7 @@ func httpClient(cert *tls.Certificate, check, after func(fingerprint string) err
 		InsecureSkipVerify: true,
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 {
-				return errors.New("对方没有出示证书")
+				return ErrMissingPeerCertificate
 			}
 			return check(Fingerprint(cs.PeerCertificates[0].Raw))
 		},

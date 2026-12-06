@@ -47,7 +47,7 @@ func TestGlassSwitch(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		frames++
 		ui.Column(c).Padding(40).Children(func() {
-			if glassSwitch(c, &on, "开关") {
+			if glassSwitch(c, "test-switch", &on, "开关") {
 				changes++
 			}
 		})
@@ -80,7 +80,7 @@ func TestGlassSegmented(t *testing.T) {
 	tt := ui.NewTester(func(c *ui.Context) {
 		frames++
 		ui.Column(c).Padding(40).Children(func() {
-			if glassSegmented(c, &sel, "模式", "播完一遍", "按时长") {
+			if glassSegmented(c, "test-mode", &sel, "模式", "播完一遍", "按时长") {
 				changes++
 			}
 		})
@@ -112,7 +112,7 @@ func TestGlassSegmentedArrowKeys(t *testing.T) {
 	sel, changes := 0, 0
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Padding(40).Children(func() {
-			if glassSegmented(c, &sel, "模式", "甲", "乙", "丙") {
+			if glassSegmented(c, "test-mode", &sel, "模式", "甲", "乙", "丙") {
 				changes++
 			}
 		})
@@ -311,9 +311,9 @@ func TestReducedMotionSelection(t *testing.T) {
 			var selected int
 			tt := ui.NewTester(func(c *ui.Context) {
 				if control == "switch" {
-					glassSwitch(c, &on, "开关")
+					glassSwitch(c, "test-switch", &on, "开关")
 				} else {
-					glassSegmented(c, &selected, "模式", "一", "二")
+					glassSegmented(c, "test-mode", &selected, "模式", "一", "二")
 				}
 			}, 320, 90)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})

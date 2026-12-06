@@ -26,7 +26,7 @@ final class PlaylistController: @unchecked Sendable {
     private var lastPowerPoll = Date.distantPast
     private var activeKeys = Set<String>()
     private var lastOpenIDs = Set<String>()
-    private var errors: [String] = []
+    private var errors: [RuntimeError] = []
     private var powerSavingActive = false
     private let awake = LockDisplayAssertion()
 
@@ -89,11 +89,11 @@ final class PlaylistController: @unchecked Sendable {
         guard let id else { return }
         queue.async { [self] in refreshIndex(); reject(id, message: message); tick(); save() }
     }
-    private func reject(_ id: String, message: String) {
+    private func reject(_ id: String, message: String? = nil) {
         guard rejected.insert(id).inserted else { return }
         rebuildPlaylist()
-        errors.append("无法解码：\(index.entry(for: id)?.name ?? id)（\(message)）")
-        extensionLog("[Playlist] Rejected media \(id): \(message)")
+        errors.append(RuntimeError(kind: .decodeFailed, name: index.entry(for: id)?.name ?? id, detail: message))
+        extensionLog("[Playlist] Rejected media \(id): \(message ?? "native decode failed")")
     }
 
     /// Previews use the first item and never create or advance a display session.
@@ -245,7 +245,7 @@ final class PlaylistController: @unchecked Sendable {
         )
         leaderStates[key] = leaderState
         if let id = outcome.rejectID {
-            reject(id, message: "原生解码失败")
+            reject(id)
             playable = items(for: key)
             PlaylistTimeline.reconcile(&progress, oldOrder: config.playlist.videoIDs, items: playable, resetElapsed: true)
         }
@@ -340,13 +340,13 @@ final class PlaylistController: @unchecked Sendable {
         }
     }
 
-    private func runtimeErrors() -> [String] {
+    private func runtimeErrors() -> [RuntimeError] {
         var lines = errors
         if playlist.isEmpty {
-            lines.append("播放列表为空或没有可播放的视频，保留末帧")
+            lines.append(RuntimeError(kind: .noPlayableVideos))
         }
-        if let line = PlaylistCadence.unverifiedCallerError(count: CallerValidation.unverifiedCount) {
-            lines.append(line)
+        if let issue = PlaylistCadence.unverifiedCallerIssue(count: CallerValidation.unverifiedCount) {
+            lines.append(issue)
         }
         return lines
     }
@@ -380,7 +380,8 @@ final class PlaylistController: @unchecked Sendable {
             powerSavingActive: structure.powerSavingActive ? true : nil,
             displaysAsleep: structure.displaysAsleep ? true : nil,
             screenLocked: structure.screenLocked ? true : nil,
-            errors: structure.errors,
+            errors: structure.errors.map(\.localizedMessage),
+            errorDetails: structure.errors.isEmpty ? nil : structure.errors,
         )
         do {
             try JSONEncoder().encode(runtime).write(to: Self.runtimeURL, options: .atomic)

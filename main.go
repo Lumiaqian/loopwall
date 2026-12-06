@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"image/color"
 	"image/png"
@@ -18,8 +19,9 @@ import (
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/internal/platform"
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/egoist/mygo"
-	_ "github.com/egoist/mygo/locales/zh-Hans"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/updater"
 	updatenative "github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
@@ -67,18 +69,13 @@ type application struct {
 	preview        *ui.VideoPlayer
 	previewWindow  *mygo.Window
 	prefs          prefs
-	shareSaveError string
+	shareSaveError error
 	share          *sharing // nil when sharing's state could not open
 	// Wallpaper recovery (recovery.go).
 	stuckSignals int64     // the extension's calls for help seen so far
 	stallSince   time.Time // when the displays began waiting, or the extension went silent
 	repairing    bool
 	repairedAt   time.Time // when the app last restarted WallpaperAgent
-}
-
-func configureAppLocale() {
-	mygo.App.SetName("Loopwall")
-	mygo.App.SetLanguages("zh-Hans")
 }
 
 func buildAppMenu() *mygo.Menu {
@@ -90,7 +87,7 @@ func buildAppMenu() *mygo.Menu {
 }
 
 func main() {
-	configureAppLocale()
+	mygo.App.SetName("Loopwall")
 	// Updates, asked before they install (update.go).
 	mygo.Use(updatenative.Plugin)
 	updatesUsed = true
@@ -105,31 +102,35 @@ func main() {
 		}
 	})
 	mygo.App.OnSecondInstance(app.secondInstance)
+	mygo.App.OnLocaleChanged(func(string) {
+		mygo.App.SetMenu(buildAppMenu())
+		app.syncTrayMenu()
+	})
 	mygo.App.OnOpenURL(func(_ string) {
 		if app.libraryReady {
 			app.open()
 		}
 	})
 	mygo.App.WhenReady(func() {
-		// Install after startLocale so MyGo role menus (including the Edit -> Speech submenu)
-		// pick up zh-Hans instead of falling back to English.
+		// Install after MyGo has resolved the startup language, including
+		// role-less submenus such as Edit → Speech.
 		mygo.App.SetMenu(buildAppMenu())
 		var err error
 		app.host, err = platform.NewHost()
 		if err != nil {
-			mygo.Dialog.Error("无法加载原生模块", err.Error())
+			mygo.Dialog.Error(locales.NativeModuleUnavailable(), problemText(err))
 			mygo.App.Quit()
 			return
 		}
 		// Once, the library and settings the app kept as Phosphene Go.
 		var migrated []string
 		if moved, err := catalog.Migrate(catalog.LegacyRoot(), app.root); err != nil {
-			migrated = append(migrated, "资料库迁移失败："+err.Error())
+			migrated = append(migrated, locales.LibraryMigrationFailed(problemText(err)))
 		} else if moved {
-			migrated = append(migrated, "已从 Phosphene Go 迁移资料库")
+			migrated = append(migrated, locales.LibraryMigrated())
 		}
 		if err := migrateUserData(); err != nil {
-			migrated = append(migrated, "设置迁移失败："+err.Error())
+			migrated = append(migrated, locales.SettingsMigrationFailed(problemText(err)))
 		}
 		config, err := catalog.Load(app.root)
 		if os.IsPermission(err) {
@@ -151,11 +152,11 @@ func (app *application) requestLibraryAccess(migrated []string) {
 		return
 	}
 	mygo.App.OnQuit(func() { os.Remove(entry); os.Remove(filepath.Dir(entry)) })
-	message := "单击「原壁纸资料库」文件夹，再点「使用原资料库」。"
+	message := locales.OriginalLibrarySelect()
 	for {
 		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
-			Title: "打开原壁纸资料库", Message: message, DefaultPath: filepath.Dir(entry),
-			Directory: true, ButtonLabel: "使用原资料库",
+			Title: locales.OpenOriginalLibrary(), Message: message, DefaultPath: filepath.Dir(entry),
+			Directory: true, ButtonLabel: locales.UseOriginalLibrary(),
 		})
 		if err != nil {
 			mygo.RunOnMain(func() { app.finishLibraryLoad(catalog.Config{}, err, migrated) })
@@ -168,16 +169,16 @@ func (app *application) requestLibraryAccess(migrated []string) {
 		selected, err := selectedLibraryDirectory(expected, paths)
 		if err != nil {
 			result, dialogErr := mygo.Dialog.Message(mygo.MessageOptions{
-				Type: mygo.MessageWarning, Message: "尚未选中原资料库",
-				Detail:  err.Error() + "\n可在 Finder 显示「原壁纸资料库」，将它拖入随后打开的选择窗口，再确认。",
-				Buttons: []string{"在 Finder 显示入口", "取消"}, CancelButton: 1,
+				Type: mygo.MessageWarning, Message: locales.OriginalLibraryNotSelected(),
+				Detail:  locales.OriginalLibrarySelectionHelp(problemText(err)),
+				Buttons: []string{locales.ShowLibraryShortcut(), locales.Cancel()}, CancelButton: 1,
 			})
 			if dialogErr != nil || result.Button != 0 {
 				mygo.RunOnMain(func() { mygo.App.Quit() })
 				return
 			}
 			mygo.Shell.ShowItemInFolder(entry)
-			message = "从 Finder 将「原壁纸资料库」拖到此窗口，然后点「使用原资料库」。"
+			message = locales.OriginalLibraryDrag()
 			continue
 		}
 		config, err := catalog.LoadExisting(selected)
@@ -198,7 +199,7 @@ func createLibraryShortcut(root string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	entry := filepath.Join(dir, "原壁纸资料库")
+	entry := filepath.Join(dir, locales.OriginalLibraryFolder())
 	if err := os.Symlink(root, entry); err != nil {
 		os.Remove(dir)
 		return "", err
@@ -208,7 +209,7 @@ func createLibraryShortcut(root string) (string, error) {
 
 func selectedLibraryDirectory(expected string, paths []string) (string, error) {
 	if len(paths) != 1 {
-		return "", fmt.Errorf("需要选择一个目录，当前选择：%q", paths)
+		return "", errors.New(locales.ChooseOneDirectory(fmt.Sprintf("%q", paths)))
 	}
 	selected := paths[0]
 	info, err := os.Stat(selected)
@@ -216,15 +217,15 @@ func selectedLibraryDirectory(expected string, paths []string) (string, error) {
 		return "", err
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("所选路径不是目录：%s", selected)
+		return "", errors.New(locales.NotDirectory(selected))
 	}
 	if selected != expected {
 		original, err := os.Stat(expected)
 		if err != nil {
-			return "", fmt.Errorf("已选择 %s，无法核实原目录：%w", selected, err)
+			return "", errors.New(locales.CannotVerifyOriginalDirectory(selected, problemText(err)))
 		}
 		if !os.SameFile(info, original) {
-			return "", fmt.Errorf("已选择其他目录：%s", selected)
+			return "", errors.New(locales.WrongDirectory(selected))
 		}
 	}
 	return selected, nil
@@ -232,7 +233,7 @@ func selectedLibraryDirectory(expected string, paths []string) (string, error) {
 
 func (app *application) finishLibraryLoad(config catalog.Config, err error, migrated []string) {
 	if err != nil {
-		mygo.Dialog.Error("资料库读取失败", err.Error())
+		mygo.Dialog.Error(locales.LibraryLoadFailed(), problemText(err))
 		mygo.App.Quit()
 		return
 	}
@@ -251,7 +252,7 @@ func (app *application) finishLibraryLoad(config catalog.Config, err error, migr
 	}
 	app.reapLater()
 	if len(migrated) > 0 {
-		app.status = strings.Join(migrated, "；")
+		app.status = strings.Join(migrated, locales.StatusSeparator())
 		if err := app.host.NotifyLibraryChanged(); err != nil {
 			log.Println(err)
 		}
@@ -373,11 +374,11 @@ func (a *application) commit(edit func(*catalog.Config)) bool {
 // a.status when something fails so repeated drag/step reorders stay silent.
 func (a *application) commitQuiet(edit func(*catalog.Config)) bool {
 	if err := a.update(edit); err != nil {
-		a.status = "保存失败：" + err.Error()
+		a.status = locales.SaveFailed(problemText(err))
 		return false
 	}
 	if err := a.host.NotifyLibraryChanged(); err != nil {
-		a.status = "已保存，通知扩展失败：" + err.Error()
+		a.status = locales.NotifyExtensionFailed(problemText(err))
 		return false
 	}
 	a.syncTrayMenu()
@@ -388,14 +389,14 @@ func (a *application) commitQuiet(edit func(*catalog.Config)) bool {
 // extension of a saved one.
 func (a *application) finish(err error) bool {
 	if err != nil {
-		a.status = "保存失败：" + err.Error()
+		a.status = locales.SaveFailed(problemText(err))
 		return false
 	}
 	if err := a.host.NotifyLibraryChanged(); err != nil {
-		a.status = "已保存，通知扩展失败：" + err.Error()
+		a.status = locales.NotifyExtensionFailed(problemText(err))
 		return false
 	}
-	a.status = "已保存，壁纸会自动更新"
+	a.status = locales.CatalogSaved()
 	a.syncTrayMenu()
 	return true
 }
@@ -453,9 +454,9 @@ func (a *application) probe(ctx context.Context, path, thumb string) (catalog.Me
 // importFiles imports paths into the library's files, off the main thread:
 // it reads only the host and the root, and returns the entries for
 // addMedia to add.
-func (a *application) importFiles(paths []string, onProgress func(done, total int, name string)) ([]catalog.MediaEntry, []string) {
+func (a *application) importFiles(paths []string, onProgress func(done, total int, name string)) ([]catalog.MediaEntry, []importFailure) {
 	var added []catalog.MediaEntry
-	errs := []string{}
+	var failures []importFailure
 	total := len(paths)
 	for i, path := range paths {
 		name := filepath.Base(path)
@@ -464,7 +465,7 @@ func (a *application) importFiles(paths []string, onProgress func(done, total in
 		}
 		m, e := catalog.Import(context.Background(), a.root, path, a.probe)
 		if e != nil {
-			errs = append(errs, name+"："+e.Error())
+			failures = append(failures, importFailure{name: name, err: e})
 		} else {
 			added = append(added, m)
 		}
@@ -472,7 +473,12 @@ func (a *application) importFiles(paths []string, onProgress func(done, total in
 			onProgress(i+1, total, name)
 		}
 	}
-	return added, errs
+	return added, failures
+}
+
+type importFailure struct {
+	name string
+	err  error
 }
 
 // addMedia adds imported videos to c's library and the end of its
@@ -499,9 +505,9 @@ func (a *application) addImported(entries []catalog.MediaEntry) error {
 var openImportDialog = func(parent *mygo.Window) ([]string, error) {
 	return mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:   parent,
-		Title:    "导入视频壁纸",
+		Title:    locales.ImportVideoWallpaper(),
 		Multiple: true,
-		Filters:  []mygo.FileFilter{{Name: "视频", Extensions: []string{"mp4", "mov", "m4v"}}},
+		Filters:  []mygo.FileFilter{{Name: locales.VideoFiles(), Extensions: []string{"mp4", "mov", "m4v"}}},
 	})
 }
 
@@ -524,7 +530,7 @@ func (a *application) finishChooseImport(paths []string, err error) {
 	a.choosingImport = false
 	switch {
 	case err != nil:
-		a.status = err.Error()
+		a.status = locales.ImportDialogFailed(problemText(err))
 	case len(paths) > 0:
 		a.importPaths(paths, nil)
 	}
@@ -543,7 +549,7 @@ func (a *application) importPaths(paths []string, done func(imported int, errs [
 		}
 	}
 	if a.importing {
-		a.status = "正在处理上一批，请稍后再导入"
+		a.status = locales.ImportAlreadyRunning()
 		finish(0, []string{a.status})
 		return
 	}
@@ -556,7 +562,7 @@ func (a *application) importPaths(paths []string, done func(imported int, errs [
 		if len(videos) == 0 {
 			importOnMain(func() {
 				a.importing = false
-				a.status = "没有可导入的视频（支持 MP4、MOV、M4V）"
+				a.status = locales.NoVideosToImport()
 				a.invalidate()
 				finish(0, []string{a.status})
 			})
@@ -564,7 +570,7 @@ func (a *application) importPaths(paths []string, done func(imported int, errs [
 		}
 		// The library changes only on the main thread, by what was added:
 		// what changed it meanwhile, as a download, stays.
-		added, errs := a.importFiles(videos, func(doneCount, total int, name string) {
+		added, failures := a.importFiles(videos, func(doneCount, total int, name string) {
 			importOnMain(func() {
 				a.importDone = doneCount
 				a.importTotal = total
@@ -573,6 +579,10 @@ func (a *application) importPaths(paths []string, done func(imported int, errs [
 			})
 		})
 		importOnMain(func() {
+			var errs []string
+			for _, failure := range failures {
+				errs = append(errs, locales.FileImportFailed(failure.name, problemText(failure.err)))
+			}
 			err := a.addImported(added)
 			saved := a.finish(err)
 			a.importing = false
@@ -583,17 +593,17 @@ func (a *application) importPaths(paths []string, done func(imported int, errs [
 			switch {
 			case err != nil:
 				imported = 0
-				errs = append(errs, err.Error())
+				errs = append(errs, problemText(err))
 			case !saved: // saved, but the extension was not told
 				errs = append(errs, a.status)
 			}
 			if saved {
-				a.status = fmt.Sprintf("已导入 %d 个视频", len(added))
+				a.status = locales.ImportedVideos(len(added))
 				if skipped > 0 {
-					a.status += fmt.Sprintf("，跳过 %d 个非视频文件", skipped)
+					a.status = locales.ImportedVideosWithSkips(len(added), skipped)
 				}
 				if len(errs) > 0 {
-					a.status += "；" + strings.Join(errs, "；")
+					a.status = locales.ImportSummaryWithErrors(a.status, strings.Join(errs, "\n"))
 				}
 			}
 			a.invalidate()
@@ -644,7 +654,7 @@ func (a *application) secondInstance(args []string, workingDir string) {
 		return
 	}
 	if !a.libraryReady {
-		a.writeImportResult(0, []string{"管理端尚未就绪，请稍后重试"})
+		a.writeImportResult(0, []string{locales.AppNotReady()})
 		return
 	}
 	a.importPaths(paths, a.writeImportResult)
@@ -717,7 +727,7 @@ func (a *application) deleteMedia(m catalog.MediaEntry) {
 	a.deletingMedia = true
 	parent := a.window
 	go func() {
-		r, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Type: mygo.MessageWarning, Message: "从资料库删除「" + m.Name + "」？", Detail: "原始文件会保留。正在播放的屏幕会切换到下一项。", Buttons: []string{"取消", "删除"}, CancelButton: 0, DefaultButton: 0, DestructiveButtons: []int{1}})
+		r, err := mygo.Dialog.Message(mygo.MessageOptions{Parent: parent, Type: mygo.MessageWarning, Message: locales.DeleteVideoQuestion(m.Name), Detail: locales.DeleteVideoDetail(), Buttons: []string{locales.Cancel(), locales.Delete()}, CancelButton: 0, DefaultButton: 0, DestructiveButtons: []int{1}})
 		mygo.RunOnMain(func() {
 			a.deletingMedia = false
 			if err == nil && r.Button == 1 {
@@ -745,7 +755,7 @@ func (a *application) deleteMedia(m catalog.MediaEntry) {
 					a.previewWindow.Close()
 				}
 				if saved {
-					a.status = "已删除；播放切换完成后会清理资料库副本"
+					a.status = locales.VideoDeleted()
 					a.reapLater()
 				}
 			}
@@ -784,11 +794,13 @@ func (a *application) setPowerSaving(on bool) {
 func (a *application) buildTrayMenu() (*mygo.Menu, string) {
 	var items []*mygo.MenuItem
 	var sig strings.Builder
+	sig.WriteString(i18n.Locale())
+	sig.WriteByte('|')
 	sig.WriteString(strconv.FormatBool(a.config.Playlist.PowerSaving))
 	sig.WriteByte('|')
 	sig.WriteString(strconv.FormatBool(updatesUsed))
 	if len(a.displays) == 0 {
-		items = append(items, &mygo.MenuItem{Label: "未检测到显示器", Disabled: true})
+		items = append(items, &mygo.MenuItem{ID: "no-displays", Label: locales.NoDisplays(), Disabled: true})
 		sig.WriteString("|none")
 	} else {
 		for _, d := range a.displays {
@@ -802,6 +814,7 @@ func (a *application) buildTrayMenu() (*mygo.Menu, string) {
 			sig.WriteByte(':')
 			sig.WriteString(badge)
 			items = append(items, &mygo.MenuItem{
+				ID:       "display-" + d.Identifier,
 				Label:    d.Name,
 				Subtitle: sub,
 				Badge:    badge,
@@ -814,16 +827,17 @@ func (a *application) buildTrayMenu() (*mygo.Menu, string) {
 	}
 	items = append(items,
 		mygo.Separator(),
-		&mygo.MenuItem{Label: "打开资料库", Click: func(*mygo.MenuItem, *mygo.Window) {
+		&mygo.MenuItem{ID: "open-library", Label: locales.OpenLibrary(), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.section = sectionLibrary
 			a.open()
 		}},
-		&mygo.MenuItem{Label: "导入视频…", Click: func(*mygo.MenuItem, *mygo.Window) {
+		&mygo.MenuItem{ID: "import-videos", Label: locales.ImportVideosMenu(), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.open()
 			a.chooseImport()
 		}},
 		&mygo.MenuItem{
-			Label:    "省电模式",
+			ID:       "power-saving",
+			Label:    locales.PowerSaving(),
 			Type:     mygo.MenuItemCheckbox,
 			Checked:  a.config.Playlist.PowerSaving,
 			KeepOpen: true,
@@ -831,16 +845,18 @@ func (a *application) buildTrayMenu() (*mygo.Menu, string) {
 				a.setPowerSaving(it.IsChecked())
 			},
 		},
-		&mygo.MenuItem{Label: "系统墙纸设置", Click: func(*mygo.MenuItem, *mygo.Window) { openWallpaperSettings() }},
+		&mygo.MenuItem{ID: "wallpaper-settings", Label: locales.WallpaperSettings(), Click: func(*mygo.MenuItem, *mygo.Window) { openWallpaperSettings() }},
 		mygo.Separator(),
 	)
 	if updatesUsed {
-		items = append(items, updater.MenuItem())
+		update := updater.MenuItem()
+		update.ID = "check-updates"
+		items = append(items, update)
 	}
 	items = append(items,
-		&mygo.MenuItem{Label: "修复壁纸（重建墙纸服务）", Click: func(*mygo.MenuItem, *mygo.Window) { a.startWallpaperRepair() }},
+		&mygo.MenuItem{ID: "repair-wallpaper", Label: locales.RepairWallpaperMenu(), Click: func(*mygo.MenuItem, *mygo.Window) { a.startWallpaperRepair() }},
 		mygo.Separator(),
-		&mygo.MenuItem{Label: "退出管理端（壁纸继续播放）", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+		&mygo.MenuItem{ID: "quit-manager", Label: locales.QuitManager(), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	)
 	return mygo.NewMenu(items), sig.String()
 }

@@ -99,11 +99,9 @@ func TestBuildTrayMenuDisplayStatesAndPowerSaving(t *testing.T) {
 	}
 }
 
-func TestAppMenuAndBundleLocaleUseSimplifiedChinese(t *testing.T) {
-	configureAppLocale()
-
-	if langs := mygo.App.Languages(); !slices.Equal(langs, []string{"zh-Hans"}) {
-		t.Fatalf("App.Languages() = %v, want [zh-Hans]", langs)
+func TestAppMenuAndCatalogLanguages(t *testing.T) {
+	if langs := mygo.App.Languages(); !slices.Equal(langs, []string{"zh-Hans", "en"}) {
+		t.Fatalf("App.Languages() = %v, want [zh-Hans en]", langs)
 	}
 
 	menu := buildAppMenu()
@@ -117,17 +115,15 @@ func TestAppMenuAndBundleLocaleUseSimplifiedChinese(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cfg struct {
-		MacOS struct {
-			InfoPlist struct {
-				Region        string   `json:"CFBundleDevelopmentRegion"`
-				Localizations []string `json:"CFBundleLocalizations"`
-			} `json:"infoPlist"`
-		} `json:"macos"`
+		I18n struct {
+			Dir    string `json:"dir"`
+			Source string `json:"source"`
+		} `json:"i18n"`
 	}
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg.MacOS.InfoPlist.Region != "zh-Hans" || !slices.Contains(cfg.MacOS.InfoPlist.Localizations, "zh-Hans") {
-		t.Fatalf("mygo.json macos.infoPlist localization = (%q, %v), want zh-Hans", cfg.MacOS.InfoPlist.Region, cfg.MacOS.InfoPlist.Localizations)
+	if cfg.I18n.Dir != "locales" || cfg.I18n.Source != "zh-Hans" {
+		t.Fatalf("mygo.json i18n = %+v, want source zh-Hans in locales", cfg.I18n)
 	}
 }

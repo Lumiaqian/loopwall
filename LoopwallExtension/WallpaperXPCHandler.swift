@@ -195,7 +195,8 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         let layerFrame = CGRect(origin: .zero, size: destSize)
 
         guard let replyObj = createRemoteContextXPC(contextId: contextId) else {
-            reply(nil, NSError(domain: "LoopwallExtension", code: 3, userInfo: nil)); return
+            reply(nil, WallpaperText.surfaceError(code: 3))
+            return
         }
 
         // Install the surface now (renderer added async) so a concurrent acquire for the
@@ -263,7 +264,7 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
             : CAContext.perform(NSSelectorFromString("remoteContextWithOptions:"), with: contextOptions)?.takeUnretainedValue()
         guard let caContext = caContextRaw as? CAContext, caContext.contextId != 0 else {
             extensionLog("  ERROR: remote CAContext creation failed — failing acquire")
-            reply(nil, NSError(domain: "LoopwallExtension", code: 4, userInfo: [NSLocalizedDescriptionKey: "Failed to create remote CAContext"]))
+            reply(nil, WallpaperText.surfaceError(code: 4))
             return nil
         }
         let layerFrame = CGRect(origin: .zero, size: destSize)
@@ -337,7 +338,7 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
                 }
                 // Cold start: the IOSurface still is seeded and flushed, so the agent can
                 // host our context without a black gap while the video comes up over it.
-                if coldStart && cachedStill != nil {
+                if coldStart, cachedStill != nil {
                     reply(boxedReply.value, nil)
                     traceLog("  [acquire] cold start → replied after still seeded for \(videoURL.lastPathComponent)")
                 }
@@ -386,7 +387,8 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         reconcileSurfaceGeometry(for: key, because: "re-acquire")
 
         guard let replyObj = createRemoteContextXPC(contextId: existing.contextId) else {
-            reply(nil, NSError(domain: "LoopwallExtension", code: 3, userInfo: nil)); return
+            reply(nil, WallpaperText.surfaceError(code: 3))
+            return
         }
         reply(replyObj, nil)
 
