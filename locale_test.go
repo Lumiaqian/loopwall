@@ -170,3 +170,50 @@ func TestLocaleChangeRelabelsTrayAndErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestLanguageSettingMouseSelection(t *testing.T) {
+	set := useTestLocale(t, "en")
+	chosen := ""
+	var selections []string
+	tt := ui.NewTester(func(c *ui.Context) {
+		pageFrame(c, locales.Settings(), "", func() {
+			languageSetting(c, chosen, func(tag string) {
+				chosen = tag
+				selections = append(selections, tag)
+				if tag == "" {
+					tag = "en"
+				}
+				set(tag)
+			})
+		}, func(top float32) {
+			scrollBody(c, top, 720, func() { ui.Text(c, locales.Appearance()) })
+		})
+	}, 760, 520)
+	click := func(role ui.Role, title string) {
+		t.Helper()
+		entry, ok := tt.AccessByRole(role, title)
+		if !ok || entry.Offscreen {
+			t.Fatalf("%q is not visible", title)
+		}
+		b := entry.Bounds
+		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	}
+	for _, tag := range []string{"zh-Hans", "en", ""} {
+		click(ui.RolePopUpButton, locales.Language())
+		label := i18n.Autonym(tag)
+		if tag == "" {
+			label = locales.FollowSystem()
+		}
+		click(ui.RoleOption, label)
+		if chosen != tag {
+			t.Fatalf("clicked %q, selected %q, want %q", label, chosen, tag)
+		}
+		trigger, ok := tt.AccessByRole(ui.RolePopUpButton, locales.Language())
+		if !ok || trigger.Expanded || trigger.Value != label || !tt.HasText(locales.Appearance()) {
+			t.Fatalf("selection should close the menu and refresh the settings: %+v", trigger)
+		}
+	}
+	if strings.Join(selections, ",") != "zh-Hans,en," {
+		t.Fatalf("unexpected selection callbacks: %q", selections)
+	}
+}

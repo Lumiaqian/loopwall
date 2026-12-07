@@ -37,7 +37,8 @@ func languageSetting(c *ui.Context, chosen string, apply func(string)) {
 			panel.Padding(4).Radius(8).Background(solidPane(t)).Border(1, t.Border)
 			for _, tag := range tags {
 				name := label(tag)
-				item := selector.Item(tag).Key("language-option-"+tag).
+				// Item handles input as it is built. Keep its identity in this fixed list.
+				item := selector.Item(tag).
 					Padding(6, 10).Radius(6).Label(name)
 				if item.Highlighted() {
 					item.Background(t.SurfaceHover)
