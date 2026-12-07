@@ -7,8 +7,10 @@ import (
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/locales"
+	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/native"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,27 +25,45 @@ func languageSetting(c *ui.Context, chosen string, apply func(string)) {
 		}
 		return i18n.Autonym(tag)
 	}
-	ui.Row(c.Key("language-row")).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, locales.Language()).AccessHidden(true)
+	t := c.Theme()
+	size := tahoe.TextSize(c, 12)
+	const padding, gap, iconSize = 16, 8, 13
+	var widest float32
+	for _, tag := range tags {
+		width, _ := c.MeasureText(0, ui.Span{Text: label(tag), Size: size, Weight: 600})
+		widest = max(widest, width)
+	}
+	menuWidth := max(136, widest+2*padding+gap+iconSize)
+	ui.Row(c.Key("language-row")).Gap(10).AlignItems(ui.Center).Children(func() {
+		current.onBackdrop(c, ui.Text(c, locales.Language()).FontSize(size).AccessHidden(true), true)
 		selector := ui.SelectBase(c.Key("language"), &chosen)
-		t := c.Theme()
-		current.fillContent(c, selector.Trigger.Padding(6, 12).Radius(8).Gap(8).AlignItems(ui.Center)).
+		trigger := selector.Trigger.Width(menuWidth).Padding(8, padding).Radius(999).Gap(gap).AlignItems(ui.Center)
+		current.fillControl(c, trigger, glass.Glass{Interactive: true}).
 			Label(locales.Language()).Value(label(chosen)).
 			Children(func() {
-				ui.Text(c, label(chosen)).AccessHidden(true)
-				drawIcon(c, iconDown, 12, t.TextMuted)
+				ui.Text(c, label(chosen)).FontSize(size).FontWeight(600).Grow(1).SingleLine().AccessHidden(true)
+				drawIcon(c, iconDown, iconSize, t.TextMuted).AccessHidden(true)
 			})
 		selector.Popup(func(panel ui.Element) {
-			panel.Padding(4).Radius(8).Background(solidPane(t)).Border(1, t.Border)
+			panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
+				Width(menuWidth).Margin(6, 0, 0, 0).Padding(4).Radius(12).
+				Background(solidPane(t)).Border(1, t.Border).Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.18))
 			for _, tag := range tags {
 				name := label(tag)
 				// Item handles input as it is built. Keep its identity in this fixed list.
-				item := selector.Item(tag).
-					Padding(6, 10).Radius(6).Label(name)
+				item := selector.Item(tag).FillWidth().AlignItems(ui.Center).Gap(gap).
+					Padding(6, 12).Radius(8).Label(name)
+				mark := t.Accent
 				if item.Highlighted() {
-					item.Background(t.SurfaceHover)
+					item.Background(t.Accent).TextColor(t.AccentText)
+					mark = t.AccentText
 				}
-				item.Children(func() { ui.Text(c, name).AccessHidden(true) })
+				item.Children(func() {
+					ui.Text(c, name).FontSize(size).Grow(1).SingleLine().AccessHidden(true)
+					if tag == chosen {
+						drawIcon(c, iconCheck, iconSize, mark).AccessHidden(true)
+					}
+				})
 			}
 		})
 		if selector.Trigger.Changed() {
