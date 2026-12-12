@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -76,6 +77,6 @@ var symbolNames = map[*ui.SVG]string{
 	iconSearch:    "magnifyingglass",
 }
 
-func drawIcon(c *ui.Context, svg *ui.SVG, size float32, color ui.Color) ui.Element {
-	return tahoe.Icon(c, symbolNames[svg], svg, size, color)
+func drawIcon(svg *ui.SVG, size float32, color s.Color) ui.Element {
+	return tahoe.Icon(symbolNames[svg], svg, size, color)
 }

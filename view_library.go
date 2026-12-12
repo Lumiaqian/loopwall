@@ -7,6 +7,7 @@ import (
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -67,7 +68,7 @@ func filterLibraryMedia(media []catalog.MediaEntry, playlistOrder map[string]int
 	return out
 }
 
-func (a *application) libraryView(c *ui.Context) {
+func (a *application) libraryView() {
 	data := a.libraryData()
 	inList := len(data.order)
 	var totalBytes int64
@@ -86,27 +87,27 @@ func (a *application) libraryView(c *ui.Context) {
 			importLabel = locales.Importing()
 		}
 	}
-	importAction := func(c *ui.Context) {
-		glassButton(c, "import", iconImport, importLabel, true).Disabled(a.choosingImport || a.importing).OnClick(a.chooseImport)
+	importAction := func() {
+		glassButton("import", iconImport, importLabel, true).Disabled(a.choosingImport || a.importing).OnClick(a.chooseImport)
 	}
-	pageFrame(c, locales.Library(), subtitle, func() {
+	pageFrame(locales.Library(), subtitle, func() {
 		if len(a.config.Media) == 0 {
 			return
 		}
-		importAction(c)
-	}, func(top float32) {
+		importAction()
+	}, func(top func() float32) {
+		padding := s.Dynamic(func() s.Attr { return s.Padding(top()+10, 24, 6, 24) })
 		showImport := a.importing && a.importTotal > 0
-		showGuide := len(a.config.Media) > 0 && len(a.displays) > 0 && !a.anyDisplayActive()
-		filtered := data.filtered
+
 		if len(a.config.Media) == 0 {
 			empty := func() {
-				emptyState(c, iconFilm, locales.LibraryEmpty(), locales.LibraryEmptyDetail(), func() {
-					importAction(c)
+				emptyState(iconFilm, locales.LibraryEmpty(), locales.LibraryEmptyDetail(), func() {
+					importAction()
 				})
 			}
 			if showImport {
-				ui.Column(c).Fill().Children(func() {
-					ui.Box(c).Padding(top+10, 24, 6, 24).FillWidth().Children(func() { a.importProgressBanner(c) })
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					ui.Box().Style(padding, s.Width(s.Fill)).Children(func() { a.importProgressBanner() })
 					empty()
 				})
 				return
@@ -115,140 +116,149 @@ func (a *application) libraryView(c *ui.Context) {
 			return
 		}
 
-		ui.Column(c).Fill().Children(func() {
-			ui.Column(c).Padding(top+10, 24, 6, 24).Gap(8).FillWidth().Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			var query *ui.Signal[string]
+			var filter *ui.Signal[int]
+			ui.Column().Style(padding, s.Gap(8), s.Width(s.Fill)).Children(func() {
 				if showImport {
-					a.importProgressBanner(c)
+					a.importProgressBanner()
 				}
-				if showGuide {
-					a.wallpaperEnableBanner(c)
-				}
-				a.libraryToolbar(c)
+				ui.Show(func() bool {
+					a.live.Get()
+					return len(a.displays) > 0 && !a.anyDisplayActive()
+				}, a.wallpaperEnableBanner)
+				query, filter = a.libraryToolbar()
 			})
-			if len(filtered) == 0 {
-				emptyState(c, iconSearch, locales.NoMatchingVideos(), locales.NoMatchingVideosDetail(), func() {
-					glassButton(c, "reset-filters", nil, locales.ResetFilters(), false).OnClick(func() {
-						a.libraryQuery = ""
-						a.libraryFilter = libraryFilterAll
+			ui.Dynamic(func() {
+				query.Get()
+				filter.Get()
+				filtered := a.libraryData().filtered
+				if len(filtered) == 0 {
+					emptyState(iconSearch, locales.NoMatchingVideos(), locales.NoMatchingVideosDetail(), func() {
+						glassButton("reset-filters", nil, locales.ResetFilters(), false).OnClick(func() { query.Set(""); filter.Set(libraryFilterAll) })
 					})
-				})
-				return
-			}
-			a.grid.Key = func(i int) any { return filtered[i].ID }
-			a.grid.Label = func(i int) string { return filtered[i].Name }
-			ui.GridView(c, &a.grid, len(filtered), 220, 214, func(i int) {
-				m := filtered[i]
-				a.mediaCard(c, m, data.order[m.ID])
-			}).Gap(18).Grow(1).MinHeight(0).FillWidth().Padding(8, 24, 24, 24)
+					return
+				}
+				ui.GridView(filtered, func(m catalog.MediaEntry) string { return m.ID }, func(m catalog.MediaEntry, _ ui.ListRow) {
+					a.mediaCard(m, data.order[m.ID])
+				}).CellSize(220, 214).ItemLabel(func(m catalog.MediaEntry) string { return m.Name }).Style(s.Gap(18), s.Grow(1), s.MinHeight(0), s.Width(s.Fill), s.Padding(8, 24, 24, 24))
+			})
 		})
 	})
 }
 
-func (a *application) libraryToolbar(c *ui.Context) {
-	t := c.Theme()
-	ui.Row(c.Key("library-toolbar")).Gap(12).AlignItems(ui.Center).FillWidth().Children(func() {
-		current.fillContent(c, ui.Row(c).Grow(1).MinWidth(140).Height(tahoe.TextSize(c, segmentTrackHeight)).Padding(0, 12).Gap(8).AlignItems(ui.Center).Radius(999)).
+func (a *application) libraryToolbar() (*ui.Signal[string], *ui.Signal[int]) {
+	query := bound(&a.libraryQuery)
+	var filter *ui.Signal[int]
+	ui.Row().Key("library-toolbar").Style(s.Wrap(true), s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+		current.fillContent(ui.Row().Style(s.Grow(1), s.MinWidth(tahoe.TextSize(158)), s.Height(tahoe.TextSize(segmentTrackHeight)), s.Padding(0, 12), s.Gap(8), s.Align(s.Center), s.Radius(999))).
 			Children(func() {
-				drawIcon(c, iconSearch, 14, t.TextMuted)
-				in := ui.TextInputBase(c.Key("library-search"), &a.libraryQuery).Search().Grow(1).MinWidth(0).
-					Placeholder(locales.SearchVideos()).Label(locales.SearchLibrary()).FocusBind(&a.focus, focusSearch)
-				if in.Shortcut(0, ui.KeyEscape) && a.libraryQuery != "" {
-					a.libraryQuery = ""
-				}
-				if a.libraryQuery != "" {
-					iconButton(c, "clear-search", iconX, locales.ClearSearch()).OnClick(func() { a.libraryQuery = "" })
-				}
+				drawIcon(iconSearch, 14, s.Palette.TextMuted)
+				ui.TextInputBase(query).Search().
+					Placeholder(locales.SearchVideos()).Key("library-search").Style(s.Grow(1), s.MinWidth(0)).
+					Label(locales.SearchLibrary()).FocusBind(a.focus, focusSearch).OnShortcut(0, ui.KeyEscape, func() { query.Set("") })
+				ui.Dynamic(func() {
+					if query.Get() != "" {
+						iconButton("clear-search", iconX, locales.ClearSearch()).OnClick(func() { query.Set("") })
+					}
+				})
 			})
-		glassSegmented(c, "library-filter", &a.libraryFilter, locales.FilterLibrary(), locales.FilterAll(), locales.FilterQueued(), locales.FilterNotQueued())
+		filter = glassSegmented("library-filter", &a.libraryFilter, locales.FilterLibrary(), locales.FilterAll(), locales.FilterQueued(), locales.FilterNotQueued())
+	})
+	return query, filter
+}
+
+func (a *application) wallpaperEnableBanner() {
+	current.fillContent(ui.Row().Style(s.Gap(12), s.Align(s.Center), s.Padding(10, 14), s.Radius(14), s.Width(s.Fill))).Children(func() {
+		drawIcon(iconMonitor, 16, s.Palette.Accent)
+		ui.Text(locales.EnableWallpaperNotice()).Style(s.FontSize(tahoe.TextSize(12)), s.Grow(1), s.MinWidth(0))
+		glassButton("open-wallpaper-settings", iconExternal, locales.WallpaperSettings(), false).OnClick(openWallpaperSettings)
 	})
 }
 
-func (a *application) wallpaperEnableBanner(c *ui.Context) {
-	t := c.Theme()
-	current.fillContent(c, ui.Row(c).Gap(12).AlignItems(ui.Center).Padding(10, 14).Radius(14).FillWidth()).Children(func() {
-		drawIcon(c, iconMonitor, 16, t.Accent)
-		ui.Text(c, locales.EnableWallpaperNotice()).FontSize(tahoe.TextSize(c, 12)).Grow(1).MinWidth(0)
-		glassButton(c, "open-wallpaper-settings", iconExternal, locales.WallpaperSettings(), false).OnClick(openWallpaperSettings)
-	})
-}
-
-func (a *application) importProgressBanner(c *ui.Context) {
-	t := c.Theme()
+func (a *application) importProgressBanner() {
 	n := min(a.importDone+1, a.importTotal)
 	frac := float64(a.importDone) / float64(a.importTotal)
-	current.fillContent(c, ui.Column(c).Gap(8).Padding(12, 14).Radius(14).FillWidth()).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-			ui.Spinner(c).Label(locales.ImportingLabel())
-			ui.Text(c, locales.ImportingVideo(n, a.importTotal)).FontWeight(600)
+	current.fillContent(ui.Column().Style(s.Gap(8), s.Padding(12, 14), s.Radius(14), s.Width(s.Fill))).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			ui.Spinner().Label(locales.ImportingLabel())
+			ui.Text(locales.ImportingVideo(n, a.importTotal)).Style(s.FontWeight(600))
 			if a.importCurrent != "" {
-				ui.Text(c, a.importCurrent).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted).SingleLine().Grow(1).MinWidth(0)
+				ui.Text(a.importCurrent).Style(s.FontSize(tahoe.TextSize(12)), s.TextColor(s.Palette.TextMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			}
 		})
-		ui.Progress(c, frac).FillWidth().Label(locales.ImportProgress())
+		ui.ProgressBar(frac).Style(s.Width(s.Fill)).Label(locales.ImportProgress())
 	})
 }
 
-func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry, order int) {
-	t := c.Theme()
+func (a *application) mediaCard(m catalog.MediaEntry, order int) {
 	inPlaylist := order != 0
-	card := ui.Column(c).Grow(1).Gap(8).ContextMenu(func(menu *ui.Menu) {
+	card := ui.Column().Style(s.Grow(1), s.Gap(8)).ContextMenu(func(menu *ui.Menu) {
 		a.mediaMenu(menu, m, inPlaylist)
 	})
 	card.Children(func() {
 		// Thumbnail with playlist order, live playing badge, and duration.
-		thumb := ui.ButtonBase(c.Key("preview-"+m.ID)).Grow(1).MinHeight(0).Radius(10).Clip().Background(t.Surface).Cursor(ui.CursorPointer).
-			Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.12)).Label(locales.PreviewVideo(m.Name))
-		if thumb.Clicked() {
+		thumb := ui.ButtonBase().Key("preview-"+m.ID).Style(s.Grow(1), s.MinHeight(0), s.Radius(10), s.Overflow(s.Clip), s.Background(s.Palette.Surface), s.Cursor(s.CursorPointer), s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 3, Spread: 0, Color: s.RGBA(0, 0, 0, 0.12)})).Label(locales.PreviewVideo(m.Name))
+		thumb.OnClick(func() {
 			a.previewMedia(m)
-		}
-		var playTarget float32
-		if thumb.Hovered() {
-			playTarget = 1
-		}
-		playK := thumb.AnimateTo("hover-play", playTarget, ui.Smooth)
+		})
+		hover := ui.NewSignal[float32](0)
+		thumb.OnHover(func(in bool) {
+			if in {
+				hover.Set(1)
+			} else {
+				hover.Set(0)
+			}
+		})
+		playK := ui.AnimateTo(hover.Get, ui.Smooth)
 		thumb.Children(func() {
 			if bm := a.thumb(m.ID); bm != nil {
-				ui.Image(c, bm).Fill().Fit(ui.Cover)
+				ui.Image(bm).Fit(ui.Cover).Style(s.Width(s.Fill), s.Height(s.Fill))
 			} else {
-				ui.Box(c).Fill().Center().TextColor(t.TextMuted).Children(func() { drawIcon(c, iconFilm, 28, c.Theme().TextMuted) })
+				ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.TextColor(s.Palette.TextMuted)).Children(func() { drawIcon(iconFilm, 28, s.Palette.TextMuted) })
 			}
-			if playK > 0.01 {
-				scale := 0.86 + 0.14*playK
-				overlay(ui.Box(c)).PassThrough().Center().Opacity(playK).Scale(scale, scale).Children(func() {
-					mediaSurface(c, ui.Box(c).Size(56, 56).Radius(28).Center()).TextColor(ui.RGB(255, 255, 255)).Children(func() {
-						drawIcon(c, iconPlay, 20, ui.RGB(255, 255, 255))
+			ui.Dynamic(func() {
+				if playK.Get() > 0.01 {
+					overlay(ui.Box()).PassThrough(true).Style(s.Align(s.Center), s.Justify(s.Center), s.Opacity(playK.Get()), s.Scale(0.86+0.14*playK.Get())).Children(func() {
+						mediaSurface(ui.Box().Style(s.Width(56), s.Height(56), s.Radius(28), s.Align(s.Center), s.Justify(s.Center))).Style(s.TextColor(s.RGB(255, 255, 255))).Children(func() {
+							drawIcon(iconPlay, 20, s.RGB(255, 255, 255))
+						})
 					})
-				})
-			}
-			if inPlaylist {
-				playlistBadge(c, locales.PlaylistPosition(order)).Absolute().Top(8).Left(8)
-			}
-			if playing := a.playingOn(m.ID); len(playing) > 0 {
-				mediaSurface(c, ui.Row(c).PassThrough().Gap(5).AlignItems(ui.Center).Padding(3, 9).Radius(999)).
-					Absolute().Bottom(8).Left(8).Tooltip(locales.PlayingOnDisplays(strings.Join(playing, locales.ListSeparator()))).
-					Children(func() {
-						ui.Box(c).Size(6, 6).Radius(3).Background(t.Success)
-						ui.Text(c, locales.Playing()).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
-					})
-			}
-			mediaPill(c, clock(m.DurationSeconds)).Absolute().Bottom(8).Right(8)
-		})
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			if a.selected == m.ID {
-				in := ui.TextInput(c.Key("rename-video"), &a.rename).Grow(1).Radius(999).Label(locales.VideoName()).
-					Bind(&a.renameHandle).FocusBind(&a.focus, focusRename).OnSubmit(func() { a.commitRename(m.ID) })
-				if in.Shortcut(0, ui.KeyEscape) {
-					a.cancelRename()
 				}
-				iconButton(c, "save-name", iconCheck, locales.SaveName()).Disabled(strings.TrimSpace(a.rename) == "").OnClick(func() { a.commitRename(m.ID) })
-				iconButton(c, "cancel-rename", iconX, locales.Cancel()).OnClick(a.cancelRename)
+			})
+			if inPlaylist {
+				playlistBadge(locales.PlaylistPosition(order)).Style(s.Position(s.Absolute), s.Top(8), s.Left(8))
+			}
+			ui.Dynamic(func() {
+				a.live.Get()
+				if playing := a.playingOn(m.ID); len(playing) > 0 {
+					mediaSurface(ui.Row().PassThrough(true).Style(s.Gap(5), s.Align(s.Center), s.Padding(3, 9), s.Radius(999))).
+						Style(s.Position(s.Absolute), s.Bottom(8), s.Left(8)).Tooltip(locales.PlayingOnDisplays(strings.Join(playing, locales.ListSeparator()))).
+						Children(func() {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(s.Palette.Success))
+							ui.Text(locales.Playing()).Style(s.FontSize(tahoe.TextSize(11)), s.FontWeight(600), s.TextColor(s.RGB(255, 255, 255)))
+						})
+				}
+			})
+			mediaPill(clock(m.DurationSeconds)).Style(s.Position(s.Absolute), s.Bottom(8), s.Right(8))
+		})
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			if a.selected == m.ID {
+				name := bound(&a.rename)
+				in := ui.TextInput(name).OnSubmit(func() { a.commitRename(m.ID) })
+				in.Key("rename-video").Style(s.Grow(1), s.Radius(999)).Label(locales.VideoName()).FocusBind(a.focus, focusRename).OnShortcut(0, ui.KeyEscape, a.cancelRename)
+				in.SetTextSelection(0, len(a.rename))
+				iconButton("save-name", iconCheck, locales.SaveName()).Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" }).OnClick(func() { a.commitRename(m.ID) })
+				iconButton("cancel-rename", iconX, locales.Cancel()).OnClick(a.cancelRename)
 				return
 			}
-			ui.Column(c).Gap(2).Grow(1).MinWidth(0).Children(func() {
-				nameEl := current.onBackdrop(c, ui.Text(c, m.Name).FontSize(tahoe.TextSize(c, 13)).FontWeight(600).SingleLine(), false).Tooltip(locales.DoubleClickRename())
-				if nameEl.DoubleClicked() {
-					a.startRename(m)
-				}
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.MinWidth(0)).Children(func() {
+				nameEl := current.onBackdrop(ui.Text(m.Name).Style(s.FontSize(tahoe.TextSize(13)), s.FontWeight(600), s.SingleLine(true)), false).Tooltip(locales.DoubleClickRename())
+				nameEl.OnPointer(func(ev ui.PointerEvent) {
+					if ev.Kind == ui.PointerPress && ev.Clicks == 2 {
+						a.startRename(m)
+					}
+				})
 				res, rate := resolution(m.Width, m.Height), trimFloat(m.FrameRate)
 				meta := locales.VideoFacts(res, rate)
 				if sz := a.mediaSize(m); sz > 0 {
@@ -257,14 +267,14 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry, order int) 
 				if on := a.pinnedOn(m.ID); len(on) > 0 {
 					meta = locales.PinnedToDisplays(meta, strings.Join(on, locales.ListSeparator()))
 				}
-				current.onBackdrop(c, ui.Text(c, meta).FontSize(tahoe.TextSize(c, 11)).SingleLine(), true)
+				current.onBackdrop(ui.Text(meta).Style(s.FontSize(tahoe.TextSize(11)), s.SingleLine(true)), true)
 			})
 			if inPlaylist {
-				iconButton(c, "toggle-playlist", iconCheck, locales.RemoveFromPlaylist()).TextColor(t.Accent).OnClick(func() { a.togglePlaylist(m.ID) })
+				iconButton("toggle-playlist", iconCheck, locales.RemoveFromPlaylist()).Style(s.TextColor(s.Palette.Accent)).OnClick(func() { a.togglePlaylist(m.ID) })
 			} else {
-				iconButton(c, "toggle-playlist", iconPlus, locales.AddToPlaylist()).OnClick(func() { a.togglePlaylist(m.ID) })
+				iconButton("toggle-playlist", iconPlus, locales.AddToPlaylist()).OnClick(func() { a.togglePlaylist(m.ID) })
 			}
-			iconButton(c, "media-menu", iconMore, locales.More()).Menu(func(menu *ui.Menu) {
+			iconButton("media-menu", iconMore, locales.More()).Menu(func(menu *ui.Menu) {
 				a.mediaMenu(menu, m, inPlaylist)
 			})
 		})
@@ -272,54 +282,57 @@ func (a *application) mediaCard(c *ui.Context, m catalog.MediaEntry, order int) 
 }
 
 func (a *application) mediaMenu(menu *ui.Menu, m catalog.MediaEntry, inPlaylist bool) {
-	if menu.Item(locales.Preview()).ID("preview").Chosen() {
+	menu.Item(locales.Preview()).ID("preview").OnClick(func() {
 		a.previewMedia(m)
-	}
-	if menu.Item(locales.Rename()).ID("rename").Chosen() {
+	})
+	menu.Item(locales.Rename()).ID("rename").OnClick(func() {
 		a.startRename(m)
-	}
+	})
 	toggleLabel := locales.AddToPlaylist()
 	if inPlaylist {
 		toggleLabel = locales.RemoveFromPlaylist()
 	}
-	if menu.Item(toggleLabel).ID("toggle-playlist").Chosen() {
+	menu.Item(toggleLabel).ID("toggle-playlist").OnClick(func() {
 		a.togglePlaylist(m.ID)
-	}
+	})
 	menu.Submenu(locales.SetAsWallpaper(), func(sub *ui.Menu) {
 		for _, d := range a.displays {
 			on := a.config.Playlist.Pins[d.Identifier] == m.ID
-			if sub.Item(d.Name).ID("wall-" + d.Identifier).Checked(on).Chosen() {
+			sub.Item(d.Name).ID("wall-" + d.Identifier).Checked(on).OnClick(func() {
 				if on {
 					a.pinDisplay(d.Identifier, "") // chosen again: back to the playlist
 				} else {
 					a.pinDisplay(d.Identifier, m.ID)
 				}
-			}
+			})
 		}
 		sub.Separator()
-		if sub.Item(locales.AllDisplays()).ID("wall-all").Chosen() {
+		sub.Item(locales.AllDisplays()).ID("wall-all").OnClick(func() {
 			a.pinAll(m.ID)
-		}
+		})
 	}).ID("wallpaper-displays").Disabled(len(a.displays) == 0)
 	menu.Separator()
-	if menu.Item(locales.DeleteFromLibrary()).ID("delete-video").Danger().Chosen() {
+	menu.Item(locales.DeleteFromLibrary()).ID("delete-video").Danger().OnClick(func() {
 		a.deleteMedia(m)
-	}
+	})
 }
 
 func (a *application) startRename(m catalog.MediaEntry) {
 	a.selected = m.ID
 	a.rename = m.Name
-	a.focus = focusRename
-	a.renameHandle.SelectAll()
+	if a.focus != nil {
+		a.focus.Set(focusRename)
+	}
+	a.invalidate()
 }
 
 func (a *application) cancelRename() {
 	a.selected = ""
 	a.rename = ""
-	if a.focus == focusRename {
-		a.focus = focusNone
+	if a.focus != nil && a.focus.Peek() == focusRename {
+		a.focus.Set(focusNone)
 	}
+	a.invalidate()
 }
 
 func (a *application) commitRename(id string) {

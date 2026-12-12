@@ -2,48 +2,40 @@ package main
 
 import (
 	"errors"
-	"sync/atomic"
+
 	"testing"
 	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
+	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/egoist/mygo/ui"
 )
 
-// TestRedrawUntil checks that a preview window keeps redrawing until its
-// first picture shows, and no longer; and gives up at its limit.
-func TestRedrawUntil(t *testing.T) {
-	done := make(chan struct{})
-	var n atomic.Int32
-	finished := make(chan struct{})
-	go func() {
-		redrawUntil(done, time.Millisecond, time.Minute, func() { n.Add(1) })
-		close(finished)
-	}()
-	time.Sleep(30 * time.Millisecond)
-	if n.Load() < 5 {
-		t.Fatalf("redrew %d times in 30ms, every 1ms", n.Load())
+func TestPreviewFirstFrameAndProgress(t *testing.T) {
+	p := &fakePreviewPlayer{dur: time.Minute, changed: ui.NewSignal(0)}
+	sess := &previewSession{ctrl: p}
+	tt := ui.NewTester(sess.view, 760, 520)
+	defer tt.Close()
+	if got := previewMetadata(catalog.MediaEntry{}, 0, 2); got != "1 / 2" {
+		t.Fatalf("position without metadata: %q", got)
 	}
-	close(done)
-	select {
-	case <-finished:
-	case <-time.After(time.Second):
-		t.Fatal("still redrawing after the picture showed")
+	if tt.HasText("0×0") || tt.HasText("0 fps") {
+		t.Fatal("displayed missing metadata")
 	}
-	after := n.Load()
-	time.Sleep(10 * time.Millisecond)
-	if n.Load() != after {
-		t.Error("redrew after it returned")
+	if !tt.HasText("正在加载视频") {
+		t.Fatal("no loading state")
 	}
-
-	start := time.Now()
-	redrawUntil(make(chan struct{}), time.Millisecond, 20*time.Millisecond, func() {})
-	if d := time.Since(start); d > 500*time.Millisecond {
-		t.Errorf("gave up after %v, not at its 20ms limit", d)
+	p.ready = true
+	p.pos = 7 * time.Second
+	p.changed.Notify()
+	tt.Advance(previewFirstFrame + time.Second)
+	if tt.HasText("视频加载超时") || tt.HasText("正在加载视频") || !tt.HasText("0:07 / 1:00") || len(p.seeks) != 0 || tt.FrameRequested() {
+		t.Fatalf("after first frame: %v, seeks=%v pending=%v", tt.Texts(), p.seeks, tt.FrameRequested())
 	}
 }
 
 type fakePreviewPlayer struct {
+	changed   *ui.Signal[int]
 	ready     bool
 	buffering bool
 	playing   bool
@@ -54,13 +46,28 @@ type fakePreviewPlayer struct {
 	closed    bool
 }
 
-func (f *fakePreviewPlayer) Ready() bool             { return f.ready }
-func (f *fakePreviewPlayer) Buffering() bool         { return f.buffering }
-func (f *fakePreviewPlayer) Playing() bool           { return f.playing }
-func (f *fakePreviewPlayer) Play()                   { f.playing = true }
-func (f *fakePreviewPlayer) Pause()                  { f.playing = false }
-func (f *fakePreviewPlayer) Seek(d time.Duration)    { f.pos = d; f.seeks = append(f.seeks, d) }
-func (f *fakePreviewPlayer) Position() time.Duration { return f.pos }
+func (f *fakePreviewPlayer) Ready() bool {
+	if f.changed != nil {
+		f.changed.Get()
+	}
+	return f.ready
+}
+func (f *fakePreviewPlayer) Buffering() bool { return f.buffering }
+func (f *fakePreviewPlayer) IsPlaying() bool {
+	if f.changed != nil {
+		f.changed.Get()
+	}
+	return f.playing
+}
+func (f *fakePreviewPlayer) Play()                { f.playing = true }
+func (f *fakePreviewPlayer) Pause()               { f.playing = false }
+func (f *fakePreviewPlayer) Seek(d time.Duration) { f.pos = d; f.seeks = append(f.seeks, d) }
+func (f *fakePreviewPlayer) Position() time.Duration {
+	if f.changed != nil {
+		f.changed.Get()
+	}
+	return f.pos
+}
 func (f *fakePreviewPlayer) Duration() time.Duration { return f.dur }
 func (f *fakePreviewPlayer) Err() error              { return f.err }
 func (f *fakePreviewPlayer) Close()                  { f.closed = true }
@@ -103,10 +110,9 @@ func TestPreviewSessionControlsAndStates(t *testing.T) {
 	}
 	closed, title := false, ""
 	sess := &previewSession{
-		app:         app,
-		closeWin:    func() { closed = true },
-		setTitle:    func(s string) { title = s },
-		renderVideo: func(*ui.Context) {},
+		app:      app,
+		closeWin: func() { closed = true },
+		setTitle: func(s string) { title = s },
 	}
 	sess.open(m1)
 	if title != "第一段 · 预览" {
@@ -115,7 +121,7 @@ func TestPreviewSessionControlsAndStates(t *testing.T) {
 
 	tt := ui.NewTester(sess.view, 960, 580)
 	// Hover window so HUD appears, then toggle play/pause via Space.
-	tt.Move(480, 300)
+	tt.MoveTo(ui.Point{X: 480, Y: 300})
 	tt.Advance(time.Second)
 	if _, ok := tt.Find("0:05 / 0:20"); !ok {
 		t.Fatal("HUD did not display current time / duration")
@@ -147,9 +153,9 @@ func TestPreviewSessionControlsAndStates(t *testing.T) {
 	if !ok {
 		t.Fatal("progress slider not found")
 	}
-	tt.Press(sliderRect.X+sliderRect.W/4, sliderRect.Y+sliderRect.H/2)
-	tt.Move(sliderRect.X+sliderRect.W*3/4, sliderRect.Y+sliderRect.H/2)
-	tt.Release(sliderRect.X+sliderRect.W*3/4, sliderRect.Y+sliderRect.H/2)
+	tt.Press(ui.Point{X: sliderRect.X + sliderRect.W/4, Y: sliderRect.Y + sliderRect.H/2}, 0)
+	tt.MoveTo(ui.Point{X: sliderRect.X + sliderRect.W*3/4, Y: sliderRect.Y + sliderRect.H/2})
+	tt.Release(ui.Point{X: sliderRect.X + sliderRect.W*3/4, Y: sliderRect.Y + sliderRect.H/2})
 	if len(p1.seeks) == 0 || p1.pos <= 10*time.Second {
 		t.Fatalf("dragging slider did not seek forward: seeks=%v pos=%v", p1.seeks, p1.pos)
 	}
@@ -210,11 +216,33 @@ func TestPreviewKeyboardSeekWithoutHover(t *testing.T) {
 	player := &fakePreviewPlayer{ready: true, playing: true, dur: time.Minute}
 	s := previewSession{ctrl: player}
 	tt := ui.NewTester(s.view, 960, 580)
-	tt.Move(-10, -10)
+	tt.MoveTo(ui.Point{X: -10, Y: -10})
 	tt.Advance(time.Second)
 	tt.Key(0, ui.KeyTab)
 	tt.Key(0, ui.KeyRight)
 	if len(player.seeks) == 0 || player.pos <= 0 {
 		t.Fatalf("keyboard seek: %v", player.seeks)
+	}
+}
+
+func TestPreviewNavigationTracksLibrary(t *testing.T) {
+	a := &application{config: catalog.Default()}
+	a.config.Media = []catalog.MediaEntry{media(idOne)}
+	p := &fakePreviewPlayer{ready: true, playing: true, dur: time.Minute, pos: 5 * time.Second}
+	sess := &previewSession{app: a, media: a.config.Media[0], ctrl: p}
+	tt := ui.NewTester(sess.view, 760, 520)
+	defer tt.Close()
+	if n, ok := tt.AccessNamed(locales.NextVideo()); !ok || !n.Disabled {
+		t.Fatal("single video navigation")
+	}
+	cfg := cloneConfig(a.config)
+	cfg.Media = append(cfg.Media, media(idTwo))
+	a.setConfig(cfg)
+	tt.Frame()
+	if n, ok := tt.AccessNamed(locales.NextVideo()); !ok || n.Disabled {
+		t.Fatal("navigation did not follow import")
+	}
+	if p.closed || !p.playing || p.pos != 5*time.Second || len(p.seeks) > 0 {
+		t.Fatal("navigation interrupted playback")
 	}
 }

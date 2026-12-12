@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,7 +70,7 @@ func parseColor(s string) (r, g, b uint8, a float64, err error) {
 // repeats from it. Change one, change the other.
 func TestDesignTokensMatchCode(t *testing.T) {
 	tokens := designTokens(t)
-	color := func(name, theme string, want ui.Color) {
+	color := func(name, theme string, want style.Color) {
 		t.Helper()
 		v, ok := tokens[name][theme]
 		if !ok {
@@ -130,7 +131,7 @@ func TestDesignTokensMatchCode(t *testing.T) {
 	value("sidebar-width", fmt.Sprintf("%dpx", sidebarWidth))
 }
 
-func relativeLuminance(c ui.Color) float64 {
+func relativeLuminance(c style.Color) float64 {
 	lin := func(u uint8) float64 {
 		s := float64(u) / 255
 		if s <= 0.03928 {
@@ -141,7 +142,7 @@ func relativeLuminance(c ui.Color) float64 {
 	return 0.2126*lin(c.R) + 0.7152*lin(c.G) + 0.0722*lin(c.B)
 }
 
-func contrastRatio(a, b ui.Color) float64 {
+func contrastRatio(a, b style.Color) float64 {
 	la, lb := relativeLuminance(a), relativeLuminance(b)
 	if la < lb {
 		la, lb = lb, la

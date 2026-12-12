@@ -4,6 +4,7 @@ import (
 	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -47,11 +48,11 @@ func lookFor(key string) *look {
 
 // Solid surfaces of the look without glass, as grouped settings draw them:
 // panes on a gray background, controls raised on panes.
-func solidBackground(t *ui.Theme) ui.Color { return pick(t, ui.RGB(242, 242, 247), ui.RGB(28, 28, 30)) }
-func solidPane(t *ui.Theme) ui.Color       { return pick(t, ui.RGB(255, 255, 255), ui.RGB(44, 44, 46)) }
-func solidRaised(t *ui.Theme) ui.Color     { return pick(t, ui.RGB(255, 255, 255), ui.RGB(72, 72, 76)) }
+func solidBackground(t *ui.Theme) s.Color { return pick(t, s.RGB(242, 242, 247), s.RGB(28, 28, 30)) }
+func solidPane(t *ui.Theme) s.Color       { return pick(t, s.RGB(255, 255, 255), s.RGB(44, 44, 46)) }
+func solidRaised(t *ui.Theme) s.Color     { return pick(t, s.RGB(255, 255, 255), s.RGB(72, 72, 76)) }
 
-func pick(t *ui.Theme, light, dark ui.Color) ui.Color {
+func pick(t *ui.Theme, light, dark s.Color) s.Color {
 	if t.Dark {
 		return dark
 	}
@@ -59,40 +60,44 @@ func pick(t *ui.Theme, light, dark ui.Color) ui.Color {
 }
 
 // fillPane fills a large pane: the look's glass, or a solid card.
-func (l *look) fillPane(c *ui.Context, e ui.Element) ui.Element {
-	if c.Preferences().HighContrast {
-		e.Border(1, c.Theme().Border)
+func (l *look) fillPane(e ui.Element) ui.Element {
+	c := ui.Current()
+	prefs := ui.Untrack(c.Preferences)
+	if prefs.HighContrast {
+		e.Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	}
-	if l.glass && !c.Preferences().ReduceTransparency {
+	if l.glass && !prefs.ReduceTransparency {
 		return e.Material(l.pane)
 	}
-	t := c.Theme()
-	if !c.Preferences().HighContrast {
-		e.Border(1, t.Text.Alpha(0.06))
+	t := ui.Untrack(c.Theme)
+	if !prefs.HighContrast {
+		e.Style(s.BorderWidth(1), s.BorderColor(s.Palette.Text.Alpha(0.06)))
 	}
-	return e.Background(solidPane(t))
+	return e.Style(s.Background(solidPane(t)))
 }
 
 // fillContent fills a pane of the content layer, a group or a card: the
 // look's standard material, or a solid card.
-func (l *look) fillContent(c *ui.Context, e ui.Element) ui.Element {
-	t := c.Theme()
-	if !l.glass || c.Preferences().ReduceTransparency {
-		return l.fillPane(c, e)
+func (l *look) fillContent(e ui.Element) ui.Element {
+	c := ui.Current()
+	prefs := ui.Untrack(c.Preferences)
+	t := ui.Untrack(c.Theme)
+	if !l.glass || prefs.ReduceTransparency {
+		return l.fillPane(e)
 	}
-	rim := t.Text.Alpha(0.07)
-	if c.Preferences().HighContrast {
-		rim = t.Border
+	rim := s.Palette.Text.Alpha(0.07)
+	if prefs.HighContrast {
+		rim = s.Palette.Border
 	}
 	return e.Material(contentMaterial{blur: l.contentBlur, tint: l.contentTint(t)}).
-		Border(1, rim)
+		Style(s.BorderWidth(1), s.BorderColor(rim))
 }
 
 // contentMaterial is a standard material: what is under it blurred, if at
 // all, under a tint of the background; opaque with Reduce Transparency.
 type contentMaterial struct {
 	blur float32
-	tint ui.Color
+	tint s.Color
 }
 
 func (m contentMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
@@ -107,76 +112,81 @@ func (m contentMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]floa
 
 // backdropTone is the tone over the blurred wallpaper: it lightens it in
 // light mode and darkens it in dark mode, as far as the look says.
-func (l *look) backdropTone(t *ui.Theme) ui.Color {
-	return pick(t, ui.RGBA(255, 255, 255, 1.1*l.tone), ui.RGBA(0, 0, 0, l.dark))
+func (l *look) backdropTone(t *ui.Theme) s.Color {
+	return pick(t, s.RGBA(255, 255, 255, 1.1*l.tone), s.RGBA(0, 0, 0, l.dark))
 }
 
 // contentTint is the tint of the content layer's material.
-func (l *look) contentTint(t *ui.Theme) ui.Color {
-	return pick(t, ui.RGBA(255, 255, 255, l.content), ui.RGBA(28, 28, 30, l.content))
+func (l *look) contentTint(t *ui.Theme) s.Color {
+	return pick(t, s.RGBA(255, 255, 255, l.content), s.RGBA(28, 28, 30, l.content))
 }
 
 // edgeTone is the color that content fades into under the page's title:
 // the backdrop's tone, deeper, or without glass the plain background.
-func (l *look) edgeTone(t *ui.Theme) ui.Color {
+func (l *look) edgeTone(t *ui.Theme) s.Color {
 	if !l.glass {
 		return solidBackground(t)
 	}
-	return pick(t, ui.RGBA(255, 255, 255, min(1, 1.6*l.tone)), ui.RGBA(0, 0, 0, min(1, 1.3*l.dark)))
+	return pick(t, s.RGBA(255, 255, 255, min(1, 1.6*l.tone)), s.RGBA(0, 0, 0, min(1, 1.3*l.dark)))
 }
 
-var solidMedia = ui.RGB(32, 32, 36)
+var solidMedia = s.RGB(32, 32, 36)
 
-func mediaSurface(c *ui.Context, e ui.Element) ui.Element {
-	if current.glass || c.Preferences().ReduceTransparency {
-		return tahoe.MediaGlass(c, e)
+func mediaSurface(e ui.Element) ui.Element {
+	c := ui.Current()
+	prefs := ui.Untrack(c.Preferences)
+	if current.glass || prefs.ReduceTransparency {
+		return tahoe.MediaGlass(e)
 	}
-	if c.Preferences().HighContrast {
-		e.Border(1, ui.RGB(255, 255, 255))
+	if prefs.HighContrast {
+		e.Style(s.BorderWidth(1), s.BorderColor(s.RGB(255, 255, 255)))
 	}
-	return e.Background(solidMedia).TextColor(ui.RGB(255, 255, 255))
+	return e.Style(s.Background(solidMedia), s.TextColor(s.RGB(255, 255, 255)))
 }
 
 // fillControl fills a control with g, or without glass, with its tint or a
 // raised surface.
-func (l *look) fillControl(c *ui.Context, e ui.Element, g glass.Glass) ui.Element {
-	if c.Preferences().HighContrast {
-		e.Border(1, c.Theme().Border)
+func (l *look) fillControl(e ui.Element, g glass.Glass) ui.Element {
+	c := ui.Current()
+	prefs := ui.Untrack(c.Preferences)
+	if prefs.HighContrast {
+		e.Style(s.BorderWidth(1), s.BorderColor(s.Palette.Border))
 	}
-	if c.Preferences().ReduceTransparency {
-		bg := solidRaised(c.Theme())
+	t := ui.Untrack(c.Theme)
+	g.Tint = t.Resolve(g.Tint)
+	if prefs.ReduceTransparency {
+		bg := solidRaised(t)
 		if g.Tint.A > 0 && !isWhite(g.Tint) {
 			bg = bg.MixOklab(g.Tint.Alpha(1), float32(g.Tint.A)/255)
 		}
-		return e.Background(bg)
+		return e.Style(s.Background(bg))
 	}
 	switch {
 	case l.glass:
 		return e.Material(g)
 	case g.Tint.A > 0 && !isWhite(g.Tint):
-		return e.Background(g.Tint)
+		return e.Style(s.Background(g.Tint))
 	}
-	t := c.Theme()
-	return e.Background(solidRaised(t)).Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.12))
+	return e.Style(s.Background(solidRaised(t)), s.Shadow(s.BoxShadow{Y: 1, Blur: 2, Color: s.RGBA(0, 0, 0, 0.12)}))
 }
 
 // onBackdrop styles text set straight on the backdrop, which glass leaves
 // light in places and dark in others: a firmer color, and a soft halo of
 // the theme's background that keeps it apart from the wallpaper. muted is
 // for secondary text.
-func (l *look) onBackdrop(c *ui.Context, e ui.Element, muted bool) ui.Element {
-	t := c.Theme()
+func (l *look) onBackdrop(e ui.Element, muted bool) ui.Element {
+	c := ui.Current()
 	switch {
-	case c.Preferences().HighContrast:
-		return e.TextColor(t.Text)
+	case ui.Untrack(c.Preferences).HighContrast:
+		return e.Style(s.TextColor(s.Palette.Text))
 	case !l.glass && muted:
-		return e.TextColor(t.TextMuted)
+		return e.Style(s.TextColor(s.Palette.TextMuted))
 	case !l.glass:
 		return e
 	case muted:
-		e.TextColor(t.Text.Alpha(0.72))
+		e.Style(s.TextColor(s.Palette.Text.Alpha(0.72)))
 	}
-	return e.TextShadow(0, 0, 6, t.Background.Alpha(0.75))
+	return e.Style(ui.TextShadow(0, 0, 6, s.Palette.Background.Alpha(0.75)))
 }
 
-func isWhite(c ui.Color) bool { return c.R == 255 && c.G == 255 && c.B == 255 }
+func isWhite(c s.Color) bool { return c.R == 255 && c.G == 255 && c.B == 255 }

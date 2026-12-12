@@ -7,6 +7,7 @@ import (
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/locales"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,6 +27,17 @@ func (a *application) runtimeFresh() bool {
 
 func (a *application) displayState(key string) displayState {
 	return a.displayStateAt(key, time.Now())
+}
+
+// Ignore progress-only updates so display controls stay mounted during a click.
+func (a *application) liveDisplay(key string) *ui.Memo[displayState] {
+	c := ui.Current()
+	return ui.NewMemo(func() displayState {
+		a.live.Get()
+		state := a.displayStateAt(key, c.Now())
+		state.position = 0
+		return state
+	})
 }
 
 // anyDisplayActive reports whether at least one connected display currently
@@ -91,7 +103,7 @@ func extrapolatedPosition(basePos, duration, updatedAtUnix float64, now time.Tim
 	return math.Mod(clamped+elapsed, duration)
 }
 
-func (s displayState) color(t *ui.Theme) ui.Color {
+func (s displayState) color(t *ui.Theme) style.Color {
 	switch {
 	case s.ok && s.held:
 		return t.TextMuted

@@ -8,6 +8,7 @@ import (
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/internal/platform"
 	"github.com/Lumiaqian/mygo-ui-sdk/uitest"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -94,7 +95,7 @@ func TestAgentReadyInteractiveStates(t *testing.T) {
 		uitest.AssertAgentReady(t, tt, opts)
 		uitest.AssertThemeParity(t, tt, opts)
 
-		if info, ok := tt.Access("预览 极光夜空"); !ok || info.Role != ui.RoleButton || !info.Focusable {
+		if info, ok := tt.AccessNamed("预览 极光夜空"); !ok || info.Role != ui.RoleButton || !info.Focusable {
 			t.Fatalf("library preview button info=%+v ok=%v, want focusable RoleButton", info, ok)
 		}
 	})
@@ -131,9 +132,19 @@ func TestAgentReadyInteractiveStates(t *testing.T) {
 		uitest.AssertAgentReady(t, tt, opts)
 		uitest.AssertThemeParity(t, tt, opts)
 
-		if info, ok := tt.Access("预览 极光夜空"); !ok || info.Role != ui.RoleButton || !info.Focusable {
+		if info, ok := tt.AccessNamed("预览 极光夜空"); !ok || info.Role != ui.RoleButton || !info.Focusable {
 			t.Fatalf("display card preview button info=%+v ok=%v, want focusable RoleButton", info, ok)
 		}
+		if err := tt.Focus("预览 极光夜空"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(1100 * time.Millisecond)
+		a.live.Notify()
+		tt.Frame()
+		if !tt.Focused("预览 极光夜空") {
+			t.Fatal("playback progress update stole keyboard focus")
+		}
+
 	})
 }
 
@@ -151,15 +162,15 @@ func TestAgentReadyPreviewWindow(t *testing.T) {
 	}
 
 	t.Run("ready_and_paused", func(t *testing.T) {
-		fp := &fakePreviewPlayer{ready: true, playing: true, dur: 20 * time.Second, pos: 5 * time.Second}
+		fp := &fakePreviewPlayer{changed: ui.NewSignal(0), ready: true, playing: true, dur: 20 * time.Second, pos: 5 * time.Second}
 		openPreviewVideo = func(string) (previewPlayer, *ui.VideoPlayer, error) {
 			return fp, nil, nil
 		}
-		sess := &previewSession{app: app, renderVideo: func(*ui.Context) {}}
+		sess := &previewSession{app: app}
 		sess.open(m1)
 
 		tt := ui.NewTester(sess.view, 960, 580)
-		tt.Move(480, 300)
+		tt.MoveTo(ui.Point{X: 480, Y: 300})
 		tt.Advance(time.Second)
 
 		playingOpts := uitest.AuditOptions{
@@ -170,6 +181,7 @@ func TestAgentReadyPreviewWindow(t *testing.T) {
 		uitest.AssertThemeParity(t, tt, playingOpts)
 
 		fp.playing = false
+		fp.changed.Notify()
 		tt.Frame()
 		pausedOpts := uitest.AuditOptions{
 			RequiredInteractive: []string{"播放进度", "上一个", "播放", "下一个"},
@@ -182,7 +194,7 @@ func TestAgentReadyPreviewWindow(t *testing.T) {
 		openPreviewVideo = func(string) (previewPlayer, *ui.VideoPlayer, error) {
 			return &fakePreviewPlayer{ready: false, dur: 10 * time.Second}, nil, nil
 		}
-		sess := &previewSession{app: app, renderVideo: func(*ui.Context) {}}
+		sess := &previewSession{app: app}
 		sess.open(m1)
 
 		tt := ui.NewTester(sess.view, 960, 580)
@@ -205,7 +217,7 @@ func TestAgentReadyPreviewWindow(t *testing.T) {
 		openPreviewVideo = func(string) (previewPlayer, *ui.VideoPlayer, error) {
 			return nil, nil, errors.New("decode failed")
 		}
-		sess := &previewSession{app: app, renderVideo: func(*ui.Context) {}}
+		sess := &previewSession{app: app}
 		sess.open(m1)
 
 		tt := ui.NewTester(sess.view, 960, 580)
@@ -225,8 +237,8 @@ func TestGlassNavTabSemanticsAndHomeEnd(t *testing.T) {
 		{id: "b", icon: iconPlaylist, label: "乙"},
 		{id: "c", icon: iconSettings, label: "丙"},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		glassNav(c, &section, items)
+	tt := ui.NewTester(func() {
+		glassNav(&section, items)
 	}, 240, 160)
 
 	opts := uitest.AuditOptions{
@@ -236,10 +248,10 @@ func TestGlassNavTabSemanticsAndHomeEnd(t *testing.T) {
 	}
 	uitest.AssertAgentReady(t, tt, opts)
 
-	if info, ok := tt.Access("分区"); !ok || info.Role != ui.RoleTabList {
+	if info, ok := tt.AccessNamed("分区"); !ok || info.Role != ui.RoleTabList {
 		t.Fatalf("nav container info=%+v ok=%v, want RoleTabList", info, ok)
 	}
-	if info, ok := tt.Access("甲"); !ok || info.Role != ui.RoleTab || !info.Selected {
+	if info, ok := tt.AccessNamed("甲"); !ok || info.Role != ui.RoleTab || !info.Selected {
 		t.Fatalf("selected nav tab info=%+v ok=%v, want selected RoleTab", info, ok)
 	}
 
@@ -258,9 +270,9 @@ func TestGlassNavTabSemanticsAndHomeEnd(t *testing.T) {
 
 func TestGlassSegmentedHomeEndAndRTLViaSDK(t *testing.T) {
 	sel := 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(40).Children(func() {
-			glassSegmented(c, "test-mode", &sel, "模式", "甲", "乙", "丙")
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Padding(40)).Children(func() {
+			glassSegmented("test-mode", &sel, "模式", "甲", "乙", "丙")
 		})
 	}, 360, 120)
 

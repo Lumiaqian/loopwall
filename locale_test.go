@@ -38,8 +38,8 @@ func useTestLocale(t *testing.T, initial string) func(string) {
 func TestLanguageSettingKeepsKeyboardFocus(t *testing.T) {
 	set := useTestLocale(t, "zh-Hans")
 	chosen := ""
-	tt := ui.NewTester(func(c *ui.Context) {
-		languageSetting(c, chosen, func(tag string) {
+	tt := ui.NewTester(func() {
+		languageSetting(chosen, func(tag string) {
 			chosen = tag
 			set(tag)
 		})
@@ -54,6 +54,7 @@ func TestLanguageSettingKeepsKeyboardFocus(t *testing.T) {
 	tt.Key(0, ui.KeyEnd)
 	tt.Key(0, ui.KeyEnter)
 	tt.SetLocale("en")
+	defer tt.SetLocale("")
 	if chosen != "en" {
 		t.Fatalf("selected %q, want en", chosen)
 	}
@@ -73,13 +74,15 @@ func TestLocaleChangeKeepsLibrarySearchFocused(t *testing.T) {
 	set := useTestLocale(t, "zh-Hans")
 	a := &application{section: sectionLibrary, config: catalog.Default()}
 	a.config.Media = []catalog.MediaEntry{media(idOne)}
-	a.focus = focusSearch
+
 	a.libraryQuery = a.config.Media[0].Name
 	tt := ui.NewTester(a.view, 900, 600)
+	tt.Key(ui.Cmd, ui.KeyF)
 	set("en")
 	tt.SetLocale("en")
+	defer tt.SetLocale("")
 	tt.Frame()
-	if node, ok := tt.Access("Search Library"); !ok || !node.Focused || node.Value != a.config.Media[0].Name {
+	if node, ok := tt.AccessNamed("Search Library"); !ok || !node.Focused || node.Value != a.config.Media[0].Name {
 		t.Fatalf("search lost focus or its query after relabeling: %+v", node)
 	}
 }
@@ -104,53 +107,68 @@ func TestLocalizedCompactLayouts(t *testing.T) {
 	a.config.Playlist.AdvanceMode = "duration"
 	a.interval = "60"
 	*a.share.code(p.Device) = "123456"
-	for _, tag := range []string{"en", "en-XA"} {
+	for _, tag := range []string{"zh-Hans", "en", "en-XA"} {
 		set(tag)
 		for _, scale := range []float32{1, 1.5} {
-			t.Run(fmt.Sprintf("%s/%.1f", tag, scale), func(t *testing.T) {
-				check := func(width, height int, view func(*ui.Context), labels ...string) *ui.Tester {
-					t.Helper()
-					tt := ui.NewTesterWith(view, width, height, ui.TesterOptions{
-						Preferences: ui.Preferences{TextScale: scale, ReduceMotion: true},
-					})
-					tt.SetLocale(tag)
-					tt.Advance(time.Second)
-					for _, label := range labels {
-						node, ok := tt.Access(label)
-						b := node.Bounds
-						if !ok || node.Offscreen || !node.Focusable || b.X < 0 || b.Y < 0 || b.X+b.W > float32(width)+.01 || b.Y+b.H > float32(height)+.01 {
-							t.Errorf("%q outside %d×%d or unreachable: %+v", label, width, height, node)
+			for _, dark := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%.1f/dark=%t", tag, scale, dark), func(t *testing.T) {
+					check := func(width, height int, view func(), labels ...string) *ui.Tester {
+						t.Helper()
+						tt := ui.NewTesterWith(view, float32(width), float32(height), ui.TesterOptions{
+							Dark: dark, Preferences: ui.Preferences{TextScale: scale, ReduceMotion: true},
+						})
+						tt.SetLocale(tag)
+						t.Cleanup(func() { tt.SetLocale(""); tt.Close() })
+						tt.Advance(time.Second)
+						for _, label := range labels {
+							node, ok := tt.AccessNamed(label)
+							b := node.Bounds
+							if !ok || node.Offscreen || !node.Focusable || b.X < 0 || b.Y < 0 || b.X+b.W > float32(width)+.01 || b.Y+b.H > float32(height)+.01 {
+								t.Errorf("%q outside %d×%d or unreachable: %+v", label, width, height, node)
+							}
+						}
+						return tt
+					}
+					a.section = sectionLibrary
+					library := check(760, 520, a.view, locales.ImportVideos(), locales.SearchLibrary(), locales.FilterAll(), locales.FilterNotQueued())
+					if tag == "en" && scale == 1.5 {
+						search, _ := library.Find(locales.SearchLibrary())
+						if search.W < 150 {
+							t.Errorf("English placeholder squeezed to %.0f", search.W)
 						}
 					}
-					return tt
-				}
-				a.section = sectionLibrary
-				check(760, 520, a.view, locales.ImportVideos(), locales.SearchLibrary(), locales.FilterAll(), locales.FilterNotQueued())
-				a.section = sectionSetting
-				settings := check(760, 520, a.view, locales.Language(), locales.FollowSystem(), locales.LiquidGlassChoice(locales.LookStandard()))
-				trigger, _ := settings.AccessByRole(ui.RolePopUpButton, locales.Language())
-				b := trigger.Bounds
-				settings.ClickAt(b.X+b.W/2, b.Y+b.H/2)
-				for _, option := range []string{locales.FollowSystem(), "简体中文", "English"} {
-					row, ok := settings.AccessByRole(ui.RoleOption, option)
-					r := row.Bounds
-					left, right := r.X-b.X, b.X+b.W-r.X-r.W
-					if !ok || row.Offscreen || left <= 0 || absf(left-right) > 1 ||
-						r.Y < b.Y+b.H || r.Y+r.H > 520 {
-						t.Errorf("%q does not fit the aligned language popup: row=%+v trigger=%+v", option, r, b)
+					a.section = sectionSetting
+					settings := check(760, 520, a.view, locales.Language(), locales.FollowSystem(), locales.Dark(), locales.LiquidGlassChoice(locales.LookStandard()))
+					trigger, _ := settings.AccessByRole(ui.RolePopUpButton, locales.Language())
+					b := trigger.Bounds
+					settings.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
+
+					for _, option := range []string{locales.FollowSystem(), "简体中文", "English"} {
+						row, ok := settings.AccessByRole(ui.RoleListItem, option)
+						r := row.Bounds
+						left, right := r.X-b.X, b.X+b.W-r.X-r.W
+						if !ok || row.Offscreen || left <= 0 || absf(left-right) > 1 ||
+							r.Y < b.Y+b.H || r.Y+r.H > 520 {
+							t.Errorf("%q does not fit the aligned language popup: row=%+v trigger=%+v", option, r, b)
+						}
 					}
-				}
-				a.section = sectionPlay
-				playback := check(760, 520, a.view, locales.WallpaperSettings(), locales.PlayingPlaylist())
-				playback.Scroll(570, 400, 0, 350)
-				if node, ok := playback.Access(locales.Timed()); !ok || node.Offscreen || !node.Checked || !node.Focusable {
-					t.Errorf("duration control can't be reached by scrolling: %+v", node)
-				}
-				a.section = sectionNearby
-				check(760, 520, a.view, locales.PairingCode(), locales.Paste(), locales.Pair())
-				s := &previewSession{media: a.config.Media[0], ctrl: &fakePreviewPlayer{ready: true}}
-				check(440, 320, s.view, locales.PlaybackProgress(), locales.Play())
-			})
+					a.section = sectionPlay
+					playback := check(760, 520, a.view, locales.WallpaperSettings(), locales.PlayingPlaylist())
+					subtitle, ok := playback.Find(locales.PlaybackDetail())
+					themes, found := playback.Find(locales.PlaylistThemes())
+					if !ok || !found || subtitle.Y+subtitle.H >= themes.Y {
+						t.Errorf("subtitle overlaps first section: %+v, %+v", subtitle, themes)
+					}
+					playback.Scroll(ui.Point{X: 570, Y: 400}, 0, 350)
+					if node, ok := playback.AccessNamed(locales.Timed()); !ok || node.Offscreen || !node.Checked || !node.Focusable {
+						t.Errorf("duration control can't be reached by scrolling: %+v", node)
+					}
+					a.section = sectionNearby
+					check(760, 520, a.view, locales.PairingCode(), locales.Paste(), locales.Pair())
+					s := &previewSession{media: a.config.Media[0], ctrl: &fakePreviewPlayer{ready: true}}
+					check(440, 320, s.view, locales.PlaybackProgress(), locales.Play())
+				})
+			}
 		}
 	}
 }
@@ -187,9 +205,10 @@ func TestLanguageSettingMouseSelection(t *testing.T) {
 	set := useTestLocale(t, "en")
 	chosen := ""
 	var selections []string
-	tt := ui.NewTester(func(c *ui.Context) {
-		pageFrame(c, locales.Settings(), "", func() {
-			languageSetting(c, chosen, func(tag string) {
+	a := &application{}
+	tt := ui.NewTester(func() {
+		pageFrame(locales.Settings(), "", func() {
+			languageSetting(chosen, func(tag string) {
 				chosen = tag
 				selections = append(selections, tag)
 				if tag == "" {
@@ -197,26 +216,28 @@ func TestLanguageSettingMouseSelection(t *testing.T) {
 				}
 				set(tag)
 			})
-		}, func(top float32) {
-			scrollBody(c, top, 720, func() { ui.Text(c, locales.Appearance()) })
+		}, func(top func() float32) {
+			a.scrollBody(top, 720, func() { ui.Text(locales.Appearance()) })
 		})
 	}, 760, 520)
-	click := func(role ui.Role, title string) {
+	click := func(role ui.AccessRole, title string) {
 		t.Helper()
 		entry, ok := tt.AccessByRole(role, title)
 		if !ok || entry.Offscreen {
 			t.Fatalf("%q is not visible", title)
 		}
 		b := entry.Bounds
-		tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+		tt.ClickAt(ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2})
 	}
+	defer tt.SetLocale("")
 	for _, tag := range []string{"zh-Hans", "en", ""} {
 		click(ui.RolePopUpButton, locales.Language())
 		label := i18n.Autonym(tag)
 		if tag == "" {
 			label = locales.FollowSystem()
 		}
-		click(ui.RoleOption, label)
+		click(ui.RoleListItem, label)
+		tt.SetLocale(*testLocale.Load())
 		if chosen != tag {
 			t.Fatalf("clicked %q, selected %q, want %q", label, chosen, tag)
 		}
