@@ -8,6 +8,7 @@ import (
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -34,14 +35,14 @@ var appearances = []string{"", "light", "dark"}
 var accents = []struct {
 	key   string
 	label func() string
-	color ui.Color
+	color s.Color
 }{
-	{"violet", locales.AccentViolet, ui.Oklch(0.6, 0.2, 290)},
-	{"blue", locales.AccentBlue, ui.Oklch(0.62, 0.17, 255)},
-	{"pink", locales.AccentPink, ui.Oklch(0.66, 0.2, 355)},
-	{"orange", locales.AccentOrange, ui.Oklch(0.65, 0.17, 50)},
-	{"green", locales.AccentGreen, ui.Oklch(0.62, 0.15, 155)},
-	{"system", locales.FollowSystem, ui.Color{}},
+	{"violet", locales.AccentViolet, s.Oklch(0.6, 0.2, 290)},
+	{"blue", locales.AccentBlue, s.Oklch(0.62, 0.17, 255)},
+	{"pink", locales.AccentPink, s.Oklch(0.66, 0.2, 355)},
+	{"orange", locales.AccentOrange, s.Oklch(0.65, 0.17, 50)},
+	{"green", locales.AccentGreen, s.Oklch(0.62, 0.15, 155)},
+	{"system", locales.FollowSystem, s.Color{}},
 }
 
 func prefsPath() (string, error) {
@@ -112,6 +113,7 @@ func loadPrefs() prefs {
 // savePrefs writes the settings and applies the appearance to the app's
 // windows, menus and dialogs.
 func (a *application) savePrefs() {
+	defer a.invalidate()
 	mygo.Theme.SetSource(a.prefs.themeSource())
 	if err := writePrefs(a.prefs); err != nil {
 		a.status = locales.SavingSettingsFailed(problemText(err))

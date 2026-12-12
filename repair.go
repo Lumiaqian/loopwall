@@ -188,6 +188,7 @@ var beginWallpaperRepair = func(a *application) {
 }
 
 func (a *application) startWallpaperRepair() {
+	defer a.invalidate()
 	if a.repairing {
 		a.status = locales.RepairAlreadyVerifying()
 		return

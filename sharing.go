@@ -26,11 +26,13 @@ import (
 // Macs it finds and pulls copies of videos from. Its fields change on the
 // main thread only.
 type sharing struct {
-	store  *share.Store
-	server *share.Server
-	client *share.Client
-	name   string // this Mac's name on the network
-	err    error  // why sharing could not start, if it could not
+	// Mounted peer sections and video cards, keyed by device and device/id.
+	updates map[string]*ui.Signal[int]
+	store   *share.Store
+	server  *share.Server
+	client  *share.Client
+	name    string // this Mac's name on the network
+	err     error  // why sharing could not start, if it could not
 
 	// browsing is read by the ticker, off the main thread.
 	browsing atomic.Bool
@@ -39,7 +41,6 @@ type sharing struct {
 	remotes  map[string]*remote       // what each peer shares, by its device
 	pulls    map[string]*pull         // downloads, by "device/id"
 	codes    map[string]*string       // pairing codes being typed, by device
-	pasted   map[string]string        // cleaned multiline paste waiting for ReplaceText, by device
 	pairing  map[string]bool          // pairings under way, by device
 	thumbs   *lru[string, *ui.Bitmap] // peers' thumbnails, by "device/id"
 	// copiedCode and copiedUntil keep transient in-place copy feedback.
@@ -114,7 +115,7 @@ func (a *application) setupSharing() {
 		name = "Mac"
 	}
 	a.share = &sharing{store: st, server: share.NewServer(a.root, st), client: share.NewClient(st, name), name: name,
-		remotes: map[string]*remote{}, pulls: map[string]*pull{}, codes: map[string]*string{}, pasted: map[string]string{}, seen: map[string]time.Time{}, pairing: map[string]bool{},
+		remotes: map[string]*remote{}, pulls: map[string]*pull{}, codes: map[string]*string{}, seen: map[string]time.Time{}, pairing: map[string]bool{},
 		thumbs: newLRU[string, *ui.Bitmap](thumbCacheSize)}
 	a.share.server.SetLegacy(a.prefs.ShareLegacy)
 	if a.prefs.Share {
@@ -172,11 +173,14 @@ func (a *application) setLegacyPairing(on bool) {
 
 func (a *application) saveShareSettings() {
 	a.shareSaveError = writePrefs(a.prefs)
+	a.invalidate()
 }
 
 // copyPairingCode puts the code this Mac shows on the clipboard and arms
 // transient in-place confirmation for 2 seconds.
-func (a *application) copyPairingCode(c *ui.Context, code string) {
+func (a *application) copyPairingCode() {
+	code := a.share.server.PairingCode()
+	c := ui.Current()
 	if code == "" {
 		return
 	}
@@ -270,7 +274,11 @@ func codeLines(code string) (string, string) {
 // first time they show up.
 func (a *application) setPeers(found []share.Peer) {
 	s := a.share
-	s.peers = mergePeers(s.peers, found, s.seen, time.Now())
+	next := mergePeers(s.peers, found, s.seen, time.Now())
+	if !slices.Equal(next, s.peers) {
+		s.peers = next
+		a.invalidate()
+	}
 	for _, p := range s.peers {
 		if _, paired := s.store.Paired(p.Device); paired && s.remotes[p.Device] == nil {
 			a.listRemote(p)
@@ -309,14 +317,15 @@ func (a *application) listRemote(p share.Peer) {
 		return
 	}
 	r.loading = true
+	s.refresh(p.Device)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		items, err := s.client.Library(ctx, p)
 		mygo.RunOnMain(func() {
 			r.items, r.err, r.loading = items, err, false
+			s.refresh(p.Device)
 			a.fetchThumbnails(p, items)
-			a.invalidate()
 		})
 	}()
 }
@@ -359,7 +368,7 @@ func (a *application) fetchThumbnails(p share.Peer, items []share.Item) {
 			key := p.Device + "/" + it.ID
 			mygo.RunOnMain(func() {
 				s.thumbs.Put(key, bm)
-				a.invalidate()
+				s.refresh(key)
 			})
 		}
 	}()
@@ -374,6 +383,7 @@ func (a *application) pair(p share.Peer) {
 		return
 	}
 	s.pairing[p.Device] = true
+	a.invalidate()
 	legacy := s.legacyPeer == p.Device && s.manualPeer == p.Device && share.IsLegacyCode(code)
 	s.legacyPeer = ""
 	go func() {
@@ -554,6 +564,7 @@ func (a *application) pullVideo(p share.Peer, it share.Item) {
 	ctx, cancel := context.WithCancel(context.Background())
 	pl := &pull{total: it.Size, cancel: cancel}
 	s.pulls[key] = pl
+	s.refresh(key)
 	go func() {
 		defer cancel()
 		var shown time.Time
@@ -565,23 +576,25 @@ func (a *application) pullVideo(p share.Peer, it share.Item) {
 				shown = time.Now()
 				mygo.RunOnMain(func() {
 					pl.done, pl.total = done, total
-					a.invalidate()
+					s.refresh(key)
 				})
 			})
 		}, a.probe)
 		// Read before the deferred cancel: a failure is not a cancellation.
 		outcome := pullOutcome(err, ctx.Err())
 		mygo.RunOnMain(func() {
-			defer a.invalidate()
 			switch outcome {
 			case pullCancelled:
 				delete(s.pulls, key)
+				s.refresh(key)
 				return
 			case pullFailed:
 				pl.err = err
+				s.refresh(key)
 				return
 			}
 			delete(s.pulls, key)
+			defer a.invalidate()
 			if !a.finish(a.addImported([]catalog.MediaEntry{m})) {
 				return
 			}
@@ -661,8 +674,8 @@ func friendly(err error) string {
 }
 
 func (a *application) invalidate() {
-	if a.window != nil {
-		a.window.Invalidate()
+	if a.revision != nil {
+		a.revision.Notify()
 	}
 }
 
@@ -678,13 +691,30 @@ func sizeText(n int64) string {
 	}
 }
 
-// grantedDevices is who may pull from this Mac, by name, oldest first.
-func (s *sharing) grantedDevices() []string {
-	granted := s.store.Granted()
-	devices := make([]string, 0, len(granted))
-	for d := range granted {
-		devices = append(devices, d)
+func (s *sharing) refresh(key string) {
+	if changed := s.updates[key]; changed != nil {
+		changed.Notify()
 	}
-	slices.SortFunc(devices, func(x, y string) int { return int(granted[x].PairedAt - granted[y].PairedAt) })
+}
+
+type grantedDevice struct {
+	device, name   string
+	pairedAt       int64
+	mutual, legacy bool
+}
+
+func (s *sharing) grantedDevices() []grantedDevice {
+	granted := s.store.Granted()
+	devices := make([]grantedDevice, 0, len(granted))
+	for d, g := range granted {
+		_, both := s.store.Paired(d)
+		devices = append(devices, grantedDevice{d, g.Name, g.PairedAt, both, g.ClientFingerprint == ""})
+	}
+	slices.SortFunc(devices, func(x, y grantedDevice) int {
+		if x.pairedAt == y.pairedAt {
+			return strings.Compare(x.device, y.device)
+		}
+		return int(x.pairedAt - y.pairedAt)
+	})
 	return devices
 }

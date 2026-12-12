@@ -106,9 +106,12 @@ func TestDisplayCardWidthThumbPreviewAndNearbySpinner(t *testing.T) {
 	if !ok {
 		t.Fatal("display card preview thumbnail not found")
 	}
-	if err := tt.Click("预览 极光夜空"); err != nil {
-		t.Fatal(err)
-	}
+	// A heartbeat during the press must not replace the button before release.
+	point := ui.Point{X: rThumb.X + rThumb.W/2, Y: rThumb.Y + rThumb.H/2}
+	tt.Press(point, 0)
+	a.live.Notify()
+	tt.Frame()
+	tt.Release(point)
 	if previewed.ID != idOne {
 		t.Fatalf("clicking display card thumbnail previewed %q, want %q", previewed.ID, idOne)
 	}
@@ -134,12 +137,11 @@ func TestDisplayCardWidthThumbPreviewAndNearbySpinner(t *testing.T) {
 		remotes: map[string]*remote{},
 		pulls:   map[string]*pull{},
 		codes:   map[string]*string{},
-		pasted:  map[string]string{},
 		seen:    map[string]time.Time{},
 		pairing: map[string]bool{},
 	}
 	a.share.browsing.Store(true)
-	a.section = sectionNearby
+	a.navigate(sectionNearby)
 	tt.Frame()
 	if _, ok := tt.Find("正在搜索局域网设备"); !ok {
 		t.Fatal("nearby empty state missing scanning spinner")

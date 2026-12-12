@@ -10,11 +10,13 @@ import (
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/native"
-	"github.com/egoist/mygo/plugins/glass"
+
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func languageSetting(c *ui.Context, chosen string, apply func(string)) {
+func languageSetting(chosen string, apply func(string)) {
+
 	tags := append([]string{""}, locales.Catalog.Languages()...)
 	if !slices.Contains(tags, chosen) {
 		chosen = i18n.Match([]string{chosen}, tags[1:])
@@ -25,50 +27,15 @@ func languageSetting(c *ui.Context, chosen string, apply func(string)) {
 		}
 		return i18n.Autonym(tag)
 	}
-	t := c.Theme()
-	size := tahoe.TextSize(c, 12)
-	const padding, gap, iconSize = 16, 8, 13
-	var widest float32
-	for _, tag := range tags {
-		width, _ := c.MeasureText(0, ui.Span{Text: label(tag), Size: size, Weight: 600})
-		widest = max(widest, width)
+	names := make([]string, len(tags))
+	for i, tag := range tags {
+		names[i] = label(tag)
 	}
-	menuWidth := max(136, widest+2*padding+gap+iconSize)
-	ui.Row(c.Key("language-row")).Gap(10).AlignItems(ui.Center).Children(func() {
-		current.onBackdrop(c, ui.Text(c, locales.Language()).FontSize(size).AccessHidden(true), true)
-		selector := ui.SelectBase(c.Key("language"), &chosen)
-		trigger := selector.Trigger.Width(menuWidth).Padding(8, padding).Radius(999).Gap(gap).AlignItems(ui.Center)
-		current.fillControl(c, trigger, glass.Glass{Interactive: true}).
-			Label(locales.Language()).Value(label(chosen)).
-			Children(func() {
-				ui.Text(c, label(chosen)).FontSize(size).FontWeight(600).Grow(1).SingleLine().AccessHidden(true)
-				drawIcon(c, iconDown, iconSize, t.TextMuted).AccessHidden(true)
-			})
-		selector.Popup(func(panel ui.Element) {
-			panel.AttachTo(trigger, ui.AnchorBottomEnd, ui.AnchorTopEnd).
-				Width(menuWidth).Margin(6, 0, 0, 0).Padding(4).Radius(12).
-				Background(solidPane(t)).Border(1, t.Border).Shadow(0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.18))
-			for _, tag := range tags {
-				name := label(tag)
-				// Item handles input as it is built. Keep its identity in this fixed list.
-				item := selector.Item(tag).FillWidth().AlignItems(ui.Center).Gap(gap).
-					Padding(6, 12).Radius(8).Label(name)
-				mark := t.Accent
-				if item.Highlighted() {
-					item.Background(t.Accent).TextColor(t.AccentText)
-					mark = t.AccentText
-				}
-				item.Children(func() {
-					ui.Text(c, name).FontSize(size).Grow(1).SingleLine().AccessHidden(true)
-					if tag == chosen {
-						drawIcon(c, iconCheck, iconSize, mark).AccessHidden(true)
-					}
-				})
-			}
-		})
-		if selector.Trigger.Changed() {
-			apply(chosen)
-		}
+	choice := ui.NewSignal(max(0, slices.Index(tags, chosen)))
+	onChange(choice.Get, func(i, _ int) { apply(tags[i]) })
+	ui.Row().Key("language-row").Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+		current.onBackdrop(ui.Text(locales.Language()).Style(s.FontSize(tahoe.TextSize(12))).AccessHidden(true), true)
+		tahoe.Select(choice, tahoe.SelectOptions{Key: "language", Label: locales.Language(), Options: names, MinWidth: max(136, tahoe.TextSize(132)), Chevron: iconDown, Check: iconCheck})
 	})
 }
 

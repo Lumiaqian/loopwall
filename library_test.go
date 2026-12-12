@@ -136,8 +136,7 @@ func TestLibraryRenameContextMenuSearchAndPlayingBadge(t *testing.T) {
 	if !ok {
 		t.Fatal("video meta not found")
 	}
-	tt.ClickAt(rMeta.X+10, rMeta.Y-8)
-	tt.ClickAt(rMeta.X+10, rMeta.Y-8)
+	tt.ClickCount(ui.Point{X: rMeta.X + 10, Y: rMeta.Y - 8}, 2)
 	if a.selected != idOne {
 		t.Fatalf("double click did not enter rename: selected=%q", a.selected)
 	}
@@ -150,7 +149,8 @@ func TestLibraryRenameContextMenuSearchAndPlayingBadge(t *testing.T) {
 	}
 
 	// Narrow window check: toolbar filter fits inside 760px width.
-	ttNarrow := ui.NewTester(a.view, 760, 640)
+	narrow := *a
+	ttNarrow := ui.NewTester(narrow.view, 760, 640)
 	if r, ok := ttNarrow.Find("全部"); !ok || r.X+r.W > 760 {
 		t.Fatalf("toolbar filter overflowed 760px window: ok=%v rect=%+v", ok, r)
 	}
@@ -167,7 +167,8 @@ func TestLibraryRenameContextMenuSearchAndPlayingBadge(t *testing.T) {
 	}
 
 	// Search query narrows cards and shows empty state with reset button.
-	a.libraryQuery = "不存在的片段"
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("不存在的片段")
 	tt.Frame()
 	if _, ok := tt.Find("没有匹配的视频"); !ok {
 		t.Fatal("filtered empty state not shown")

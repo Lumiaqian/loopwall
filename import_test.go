@@ -67,14 +67,8 @@ func TestDropImports(t *testing.T) {
 	dir := t.TempDir()
 	touch(t, dir, "notes.txt")
 	a := &application{root: t.TempDir(), host: &fakeHost{}, section: sectionSetting}
-	var status string
-	tt := ui.NewTester(func(c *ui.Context) {
-		if a.status != "" {
-			status = a.status
-		}
-		a.view(c)
-	}, 1000, 700)
-	if !tt.DropFiles(600, 400, filepath.Join(dir, "notes.txt")) {
+	tt := ui.NewTester(a.view, 1000, 700)
+	if !tt.DropFiles(ui.Point{X: 600, Y: 400}, filepath.Join(dir, "notes.txt")) {
 		t.Fatal("the window did not take the files")
 	}
 	if !a.importing {
@@ -85,12 +79,14 @@ func TestDropImports(t *testing.T) {
 		t.Fatal("empty scan retained the import slot")
 	}
 	tt.Frame()
+	status := strings.Join(tt.Texts(), " ")
 	if !strings.Contains(status, "没有可导入的视频") {
 		t.Errorf("after dropping a text file: %q", status)
 	}
 	a.importing = true
-	tt.DropFiles(600, 400, filepath.Join(dir, "notes.txt"))
+	tt.DropFiles(ui.Point{X: 600, Y: 400}, filepath.Join(dir, "notes.txt"))
 	tt.Frame()
+	status = strings.Join(tt.Texts(), " ")
 	if !strings.Contains(status, "请稍后") {
 		t.Errorf("dropped while importing: %q", status)
 	}

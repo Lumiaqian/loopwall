@@ -1,19 +1,19 @@
 package main
 
 import (
-	"sync"
+	"fmt"
 	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/Lumiaqian/loopwall/locales"
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 )
 
-// previewFirstFrame bounds how long a preview window keeps redrawing for
-// its first picture: a video that takes longer has failed or is broken.
+// Offer a retry if the decoder has not delivered a first frame in time.
 const previewFirstFrame = 15 * time.Second
 
 // previewPlayer is the playback surface previewSession drives; *ui.VideoPlayer
@@ -21,7 +21,7 @@ const previewFirstFrame = 15 * time.Second
 type previewPlayer interface {
 	Ready() bool
 	Buffering() bool
-	Playing() bool
+	IsPlaying() bool
 	Play()
 	Pause()
 	Seek(d time.Duration)
@@ -42,32 +42,23 @@ var openPreviewVideo = func(path string) (previewPlayer, *ui.VideoPlayer, error)
 }
 
 type previewSession struct {
-	app         *application
-	media       catalog.MediaEntry
-	player      *ui.VideoPlayer
-	ctrl        previewPlayer
-	thumb       *ui.Bitmap
-	openedAt    time.Time
-	openErr     error
-	timedOut    bool
-	scrubbing   bool
-	sliderRef   ui.Handle
-	stopRedraw  func()
-	closeWin    func()
-	setTitle    func(string)
-	invalidate  func()
-	renderVideo func(*ui.Context)
-}
-
-func (s *previewSession) stop() {
-	if s.stopRedraw != nil {
-		s.stopRedraw()
-		s.stopRedraw = nil
-	}
+	app       *application
+	media     catalog.MediaEntry
+	player    *ui.VideoPlayer
+	ctrl      previewPlayer
+	thumb     *ui.Bitmap
+	openErr   error
+	scrubbing bool
+	sliderRef ui.Element
+	source    *ui.Signal[int]
+	closeWin  func()
+	setTitle  func(string)
 }
 
 func (s *previewSession) open(m catalog.MediaEntry) {
-	s.stop()
+	if s.source != nil {
+		defer s.source.Notify()
+	}
 	if s.ctrl != nil {
 		s.ctrl.Close()
 		s.ctrl = nil
@@ -77,9 +68,7 @@ func (s *previewSession) open(m catalog.MediaEntry) {
 		s.app.preview = nil
 	}
 	s.media = m
-	s.openedAt = time.Time{}
 	s.openErr = nil
-	s.timedOut = false
 	s.scrubbing = false
 	if s.app != nil {
 		s.thumb = s.app.thumb(m.ID)
@@ -88,29 +77,12 @@ func (s *previewSession) open(m catalog.MediaEntry) {
 	ctrl, player, err := openPreviewVideo(catalog.VideoPath(s.appRoot(), m))
 	if err != nil {
 		s.openErr = err
-		if s.invalidate != nil {
-			s.invalidate()
-		}
 		return
 	}
 	s.ctrl = ctrl
 	s.player = player
 	if s.app != nil {
 		s.app.preview = player
-	}
-	if s.invalidate != nil && player != nil {
-		// The player takes its first picture only as the window draws, and
-		// nothing has the window draw again once the system decoded it: the
-		// picture would wait for the pointer to move over the window. So the
-		// window redraws until the picture shows.
-		shown := make(chan struct{})
-		var once sync.Once
-		s.stopRedraw = func() { once.Do(func() { close(shown) }) }
-		inv := s.invalidate
-		go func() {
-			redrawUntil(shown, 16*time.Millisecond, previewFirstFrame, inv)
-			inv()
-		}()
 	}
 }
 
@@ -146,7 +118,8 @@ func (s *previewSession) togglePlay() {
 	if s.ctrl == nil || !s.ctrl.Ready() || s.openErr != nil || s.ctrl.Err() != nil {
 		return
 	}
-	if s.ctrl.Playing() {
+
+	if s.ctrl.IsPlaying() {
 		s.ctrl.Pause()
 	} else {
 		s.ctrl.Play()
@@ -180,7 +153,6 @@ func (a *application) startPreview(m catalog.MediaEntry) {
 	})
 	sess.closeWin = w.Close
 	sess.setTitle = w.SetTitle
-	sess.invalidate = w.Invalidate
 	a.previewWindow = w
 	sess.open(m)
 	stopLocaleListener := mygo.App.OnLocaleChanged(func(string) {
@@ -190,7 +162,6 @@ func (a *application) startPreview(m catalog.MediaEntry) {
 	})
 	w.OnClosed(func() {
 		stopLocaleListener()
-		sess.stop()
 		if sess.ctrl != nil {
 			sess.ctrl.Close()
 			sess.ctrl = nil
@@ -203,201 +174,213 @@ func (a *application) startPreview(m catalog.MediaEntry) {
 	})
 }
 
-func (s *previewSession) view(c *ui.Context) {
-	if c.Shortcut(0, ui.KeyEscape) {
-		s.close()
-		return
-	}
-	if c.Shortcut(0, ui.KeySpace) {
-		s.togglePlay()
-	}
-	if !s.sliderRef.Focused(c) && c.Shortcut(0, ui.KeyLeft) {
-		s.step(-1)
-	}
-	if !s.sliderRef.Focused(c) && c.Shortcut(0, ui.KeyRight) {
-		s.step(1)
-	}
-
-	if s.openedAt.IsZero() {
-		s.openedAt = c.Now()
-	}
-	var pErr error
-	var ready, buffering, playing bool
-	if s.ctrl != nil {
-		pErr = s.ctrl.Err()
-		ready = s.ctrl.Ready()
-		buffering = s.ctrl.Buffering()
-		playing = s.ctrl.Playing()
-	}
-	previewErr := s.openErr
-	if previewErr == nil {
-		previewErr = pErr
-	}
-	hasErr := previewErr != nil
-	if ready || hasErr {
-		s.stop()
-	} else if !s.timedOut {
-		if rem := previewFirstFrame - c.Now().Sub(s.openedAt); rem <= 0 {
-			s.timedOut = true
-			s.stop()
-		} else {
-			c.After(rem)
+func (s *previewSession) view() {
+	ui.Shortcut(0, ui.KeyEscape, s.close)
+	ui.Shortcut(0, ui.KeySpace, s.togglePlay)
+	ui.Shortcut(0, ui.KeyLeft, func() {
+		if !s.sliderRef.Focused() {
+			s.step(-1)
 		}
+	})
+	ui.Shortcut(0, ui.KeyRight, func() {
+		if !s.sliderRef.Focused() {
+			s.step(1)
+		}
+	})
+	if s.app != nil {
+		list := ui.NewSignal(0)
+		s.app.previewList = list
+		ui.OnCleanup(func() {
+			if s.app.previewList == list {
+				s.app.previewList = nil
+			}
+		})
 	}
-
-	root := ui.Box(c).Fill().Background(ui.RGB(0, 0, 0))
-	hovered := root.Hovered()
-	var hudTarget float32
-	if root.FocusWithin() || hovered || !ready || !playing || hasErr || s.timedOut || s.scrubbing {
-		hudTarget = 1
-	}
-	hud := root.AnimateTo("preview-hud", hudTarget, ui.Smooth)
-	if ready && playing && hud > 0.01 {
-		c.After(100 * time.Millisecond)
-	}
-
+	s.source = ui.NewSignal(0)
+	ui.OnCleanup(func() { s.source = nil })
+	root := ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGB(0, 0, 0)))
+	hover := ui.NewSignal(false)
+	root.OnHover(hover.Set)
 	root.Children(func() {
-		if (!ready || s.player == nil) && s.thumb != nil {
-			overlay(ui.Image(c, s.thumb)).Fit(ui.Contain)
-		}
-		if s.renderVideo != nil {
-			s.renderVideo(c)
-		} else if s.player != nil {
-			overlay(ui.Video(c, s.player)).Fit(ui.Contain)
-		}
+		ui.Dynamic(func() {
+			s.source.Get()
+			s.previewContent(root, hover)
+		})
+	})
+}
 
+// Mount the video once per source. MyGo publishes decoder state and position
+// independently; a progress update must not recreate the slider or seek back.
+func (s *previewSession) previewContent(root ui.Element, hover *ui.Signal[bool]) {
+	c := ui.Current()
+	ctrl := s.ctrl
+	full := style.Of(style.Width(style.Fill), style.Height(style.Fill), style.Position(style.Absolute), style.Top(0), style.Left(0))
+	if s.player != nil {
+		ui.Video(s.player).Fit(ui.Contain).Style(full)
+	}
+	position := ui.NewSignal(0.0)
+	if ctrl != nil {
+		ui.Watch(ctrl.Position, func(pos, _ time.Duration) {
+			if !s.scrubbing {
+				position.Set(pos.Seconds())
+			}
+		})
+	}
+	ready := func() bool { return ctrl != nil && ctrl.Ready() }
+	playing := func() bool { return ctrl != nil && ctrl.IsPlaying() }
+	timedOut := ui.NewSignal(false)
+	ui.Dynamic(func() {
+		if ctrl != nil && !ready() && ctrl.Err() == nil {
+			ui.OnCleanup(c.After(previewFirstFrame, func() { timedOut.Set(true) }))
+		}
+	})
+	hud := ui.AnimateTo(func() float32 {
+		if hover.Get() || root.FocusWithin() || !ready() || !playing() || ctrl.Err() != nil {
+			return 1
+		}
+		return 0
+	}, ui.Smooth)
+	ui.Dynamic(func() {
+		previewErr := s.openErr
+		if ctrl != nil {
+			previewErr = ctrl.Err()
+		}
+		if (!ready() || s.player == nil) && s.thumb != nil {
+			ui.Image(s.thumb).Fit(ui.Contain).Style(full)
+		}
 		switch {
-		case hasErr:
-			s.statusCard(c, locales.PreviewFailed(), problemText(previewErr), true)
-		case !ready && s.timedOut:
-			s.statusCard(c, locales.PreviewTimedOut(), locales.PreviewCodecs(), true)
-		case !ready || buffering:
-			overlay(ui.Box(c)).PassThrough().Center().Children(func() {
-				mediaSurface(c, ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(10, 16).Radius(999)).
+		case previewErr != nil:
+			s.statusCard(locales.PreviewFailed(), problemText(previewErr))
+		case !ready() && timedOut.Get():
+			s.statusCard(locales.PreviewTimedOut(), locales.PreviewCodecs())
+		case !ready() || ctrl.Buffering():
+			overlay(ui.Box()).PassThrough(true).Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				mediaSurface(ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Padding(10, 16), style.Radius(999))).
 					Children(func() {
-						ui.Spinner(c).TextColor(ui.RGB(255, 255, 255)).Label(locales.LoadingVideoLabel())
-						ui.Text(c, locales.LoadingVideo()).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).TextColor(ui.RGB(255, 255, 255))
+						ui.Spinner().Style(style.TextColor(style.RGB(255, 255, 255))).Label(locales.LoadingVideoLabel())
+						ui.Text(locales.LoadingVideo()).Style(style.FontSize(tahoe.TextSize(12)), style.FontWeight(600), style.TextColor(style.RGB(255, 255, 255)))
 					})
 			})
 		}
 
-		s.controlBar(c, hud, ready, playing)
+	})
+	ui.Dynamic(func() {
+		s.controlBar(hud, position, ready(), playing())
 	})
 }
 
-func (s *previewSession) statusCard(c *ui.Context, title, detail string, canRetry bool) {
-	white := ui.RGB(255, 255, 255)
-	overlay(ui.Box(c)).Center().Children(func() {
-		mediaSurface(c, ui.Column(c).Gap(10).Padding(20, 24).Radius(16).MaxWidth(360).AlignItems(ui.Center)).
+func (s *previewSession) statusCard(title, detail string) {
+	white := style.RGB(255, 255, 255)
+	overlay(ui.Box()).Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		mediaSurface(ui.Column().Style(style.Gap(10), style.Padding(20, 24), style.Radius(16), style.MaxWidth(360), style.Align(style.Center))).
 			Children(func() {
-				drawIcon(c, iconAlert, 26, white)
-				ui.Text(c, title).FontSize(tahoe.TextSize(c, 15)).Bold().TextColor(white)
+				drawIcon(iconAlert, 26, white)
+				ui.Text(title).Style(style.FontSize(tahoe.TextSize(15)), style.FontWeight(style.Bold), style.TextColor(white))
 				if detail != "" {
-					ui.Text(c, detail).FontSize(tahoe.TextSize(c, 12)).TextColor(ui.RGBA(255, 255, 255, 0.8)).MaxLines(3)
+					ui.Text(detail).Style(style.FontSize(tahoe.TextSize(12)), style.TextColor(style.RGBA(255, 255, 255, 0.8)), style.MaxLines(3))
 				}
-				if canRetry {
-					b := ui.ButtonBase(c.Key("preview-retry")).Padding(7, 18).Radius(999).
-						Background(ui.RGBA(255, 255, 255, 0.18)).TextColor(white).Label(locales.Retry())
-					if b.Pressed() {
-						b.Background(ui.RGBA(255, 255, 255, 0.36))
-					} else if b.Hovered() {
-						b.Background(ui.RGBA(255, 255, 255, 0.28))
-					}
-					b.OnClick(func() { s.open(s.media) })
-					b.Children(func() {
-						ui.Text(c, locales.Retry()).FontSize(tahoe.TextSize(c, 12)).FontWeight(600).SingleLine()
-					})
-				}
+
+				b := ui.ButtonBase().Key("preview-retry").Style(style.Padding(7, 18), style.Radius(999), style.Background(style.RGBA(255, 255, 255, 0.18)), style.TextColor(white)).Label(locales.Retry())
+				b.Style(style.Hover(style.Background(style.RGBA(255, 255, 255, .28))), style.Pressed(style.Background(style.RGBA(255, 255, 255, .36))))
+				b.OnClick(func() { s.open(s.media) })
+				b.Children(func() {
+					ui.Text(locales.Retry()).Style(style.FontSize(tahoe.TextSize(12)), style.FontWeight(600), style.SingleLine(true))
+				})
 			})
 	})
 }
 
-func (s *previewSession) controlBar(c *ui.Context, hud float32, ready, playing bool) {
-	white := ui.RGB(255, 255, 255)
-	muted := ui.RGBA(255, 255, 255, 0.75)
+func previewMetadata(m catalog.MediaEntry, idx, total int) string {
+	facts := ""
+	if m.Width > 0 && m.Height > 0 {
+		facts = resolution(m.Width, m.Height)
+		if m.FrameRate > 0 {
+			facts = locales.VideoFacts(facts, trimFloat(m.FrameRate))
+		}
+	}
+	if total < 2 || idx < 0 {
+		return facts
+	}
+	if facts == "" {
+		return fmt.Sprintf("%d / %d", idx+1, total)
+	}
+	return locales.PreviewPosition(facts, idx+1, total)
+}
+
+func (s *previewSession) controlBar(hud *ui.Animated, position *ui.Signal[float64], ready, playing bool) {
+	white := style.RGB(255, 255, 255)
+	muted := style.RGBA(255, 255, 255, 0.75)
 
 	totalSec := s.media.DurationSeconds
 	if s.ctrl != nil && s.ctrl.Duration() > 0 {
 		totalSec = s.ctrl.Duration().Seconds()
 	}
-	var posSec float64
-	if s.ctrl != nil {
-		posSec = s.ctrl.Position().Seconds()
-	}
-	if totalSec > 0 {
-		posSec = min(totalSec, max(0, posSec))
-	} else {
-		posSec = 0
-	}
-
-	_, idx, total, canSwitch := previewNeighbor(s.mediaList(), s.media.ID, 0)
-	meta := locales.VideoFacts(resolution(s.media.Width, s.media.Height), trimFloat(s.media.FrameRate))
-	if total > 1 && idx >= 0 {
-		meta = locales.PreviewPosition(meta, idx+1, total)
-	}
-
-	ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Padding(0, 16, 16, 16).Opacity(hud).Children(func() {
-		bar := mediaSurface(c, ui.Column(c).Gap(8).Padding(12, 16).Radius(16).FillWidth())
+	ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Padding(0, 16, 16, 16), style.Opacity(hud.Get)).Children(func() {
+		bar := mediaSurface(ui.Column().Style(style.Gap(8), style.Padding(12, 16), style.Radius(16), style.Width(style.Fill)))
 		bar.Children(func() {
 			sliderMax := totalSec
 			if sliderMax <= 0 {
 				sliderMax = 1
 			}
 			const pad = 7
-			slider := ui.SliderBase(c.Key("preview-progress"), &posSec, 0, sliderMax).FillWidth().Height(20).Padding(0, pad).
+			slider := ui.SliderBase(position, 0, sliderMax).Key("preview-progress").Style(style.Width(style.Fill), style.Height(20), style.Padding(0, pad)).
 				Ref(&s.sliderRef).Label(locales.PlaybackProgress()).Disabled(s.ctrl == nil || !ready || totalSec <= 0)
-			if slider.Changed() && s.ctrl != nil {
-				s.ctrl.Seek(time.Duration(posSec * float64(time.Second)))
-			}
-			s.scrubbing = slider.Pressed() || slider.Dragging()
-			frac := float32(0)
-			if totalSec > 0 {
-				frac = float32(min(1, max(0, posSec/totalSec)))
-			}
+			slider.OnPress(func(down bool) { s.scrubbing = down })
+			hover := ui.NewSignal(false)
+			slider.OnHover(hover.Set)
+			slider.OnChange(func() {
+				sec := position.Peek()
+				if s.ctrl != nil {
+					s.ctrl.Seek(time.Duration(sec * float64(time.Second)))
+				}
+			})
+			ui.Effect(func() { position.Get(); hover.Get(); slider.Repaint() })
 			slider.Draw(func(p *ui.Painter, r ui.Rect) {
+				frac := float32(min(1, max(0, position.Peek()/sliderMax)))
 				cy := r.Y + r.H/2
 				trackW := max(0, r.W-2*pad)
 				track := ui.Rect{X: r.X + pad, Y: cy - 2, W: trackW, H: 4}
-				p.Fill(track, ui.RGBA(255, 255, 255, 0.25), 2)
+				p.Fill(track, style.RGBA(255, 255, 255, 0.25), 2)
 				if frac > 0 {
 					p.Fill(ui.Rect{X: track.X, Y: track.Y, W: trackW * frac, H: 4}, white, 2)
 				}
 				knobR := float32(6)
-				if slider.Pressed() || slider.Hovered() {
+				if s.scrubbing || hover.Peek() {
 					knobR = 7
 				}
 				kx := track.X + trackW*frac
 				p.Fill(ui.Rect{X: kx - knobR, Y: cy - knobR, W: knobR * 2, H: knobR * 2}, white, knobR)
 			})
 
-			ui.Row(c).Gap(8).AlignItems(ui.Center).FillWidth().Children(func() {
-				mediaButton(c, "previous", iconPrev, locales.PreviousVideo(), !canSwitch, func() { s.step(-1) })
-				playIcon, playLabel := iconPlay, locales.Play()
-				if playing {
-					playIcon, playLabel = iconPause, locales.Pause()
+			ui.Dynamic(func() {
+				if s.app != nil {
+					s.app.previewList.Get()
 				}
-				mediaButton(c, "play-pause", playIcon, playLabel, s.ctrl == nil || !ready, s.togglePlay)
-				mediaButton(c, "next", iconNext, locales.NextVideo(), !canSwitch, func() { s.step(1) })
-				ui.Text(c, locales.DisplayTime(clock(posSec), clock(totalSec))).
-					FontSize(12).FontWeight(600).TextColor(white).Margin(0, 0, 0, 4)
-				ui.Box(c).Grow(1)
-				ui.Text(c, meta).FontSize(tahoe.TextSize(c, 11)).TextColor(muted).SingleLine()
+				_, idx, total, canSwitch := previewNeighbor(s.mediaList(), s.media.ID, 0)
+				meta := previewMetadata(s.media, idx, total)
+				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Width(style.Fill)).Children(func() {
+					mediaButton("previous", iconPrev, locales.PreviousVideo(), !canSwitch, func() { s.step(-1) })
+					playIcon, playLabel := iconPlay, locales.Play()
+					if playing {
+						playIcon, playLabel = iconPause, locales.Pause()
+					}
+					mediaButton("play-pause", playIcon, playLabel, s.ctrl == nil || !ready, s.togglePlay)
+					mediaButton("next", iconNext, locales.NextVideo(), !canSwitch, func() { s.step(1) })
+					ui.Text(func() string { return locales.DisplayTime(clock(position.Get()), clock(totalSec)) }).
+						Style(style.FontSize(12), style.FontWeight(600), style.TextColor(white), style.Margin(0, 0, 0, 4))
+					ui.Box().Style(style.Grow(1))
+					ui.Text(meta).Style(style.FontSize(tahoe.TextSize(11)), style.TextColor(muted), style.SingleLine(true))
+				})
 			})
 		})
 	})
 }
 
-func mediaButton(c *ui.Context, key string, svg *ui.SVG, label string, disabled bool, onClick func()) {
-	b := ui.ButtonBase(c.Key("preview-"+key)).Size(30, 30).Radius(15).Center().
-		TextColor(ui.RGB(255, 255, 255)).Label(label).Tooltip(label).Disabled(disabled)
-	switch {
-	case b.Pressed():
-		b.Background(ui.RGBA(255, 255, 255, 0.24))
-	case b.Hovered():
-		b.Background(ui.RGBA(255, 255, 255, 0.16))
-	}
+func mediaButton(key string, svg *ui.SVG, label string, disabled bool, onClick func()) {
+	b := ui.ButtonBase().Key("preview-"+key).Style(style.Width(30), style.Height(30), style.Radius(15), style.Align(style.Center), style.Justify(style.Center), style.TextColor(style.RGB(255, 255, 255))).Label(label).Tooltip(label).Disabled(disabled)
+	b.Style(style.Hover(style.Background(style.RGBA(255, 255, 255, 0.16))), style.Pressed(style.Background(style.RGBA(255, 255, 255, 0.24))))
 	b.OnClick(onClick)
-	b.Children(func() { drawIcon(c, svg, 15, ui.RGB(255, 255, 255)) })
+	b.Children(func() { drawIcon(svg, 15, style.RGB(255, 255, 255)) })
 }
 
 // previewNeighbor returns the media item delta steps away from currentID
@@ -429,23 +412,4 @@ func previewNeighbor(list []catalog.MediaEntry, currentID string, delta int) (ca
 	}
 	next := ((idx+delta)%n + n) % n
 	return list[next], next, n, true
-}
-
-// redrawUntil calls redraw every interval until done closes, or limit
-// passes.
-func redrawUntil(done <-chan struct{}, every, limit time.Duration, redraw func()) {
-	tick := time.NewTicker(every)
-	defer tick.Stop()
-	deadline := time.NewTimer(limit)
-	defer deadline.Stop()
-	for {
-		select {
-		case <-done:
-			return
-		case <-deadline.C:
-			return
-		case <-tick.C:
-			redraw()
-		}
-	}
 }

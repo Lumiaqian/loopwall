@@ -3,6 +3,7 @@ package main
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Lumiaqian/loopwall/internal/catalog"
 	"github.com/egoist/mygo/ui"
@@ -51,12 +52,12 @@ func TestPlaylistDragReorderAndBatchActions(t *testing.T) {
 	}
 
 	// Drag first row onto third row to reorder quietly without toast spam.
-	tt.Press(r1.X+10, r1.Y+r1.H/2)
+	tt.Press(ui.Point{X: r1.X + 10, Y: r1.Y + r1.H/2}, 0)
 	for step := 1; step <= 4; step++ {
 		f := float32(step) / 4
-		tt.Move(r1.X+10, r1.Y+r1.H/2+(r3.Y+r3.H/2-(r1.Y+r1.H/2))*f)
+		tt.MoveTo(ui.Point{X: r1.X + 10, Y: r1.Y + r1.H/2 + (r3.Y+r3.H/2-(r1.Y+r1.H/2))*f})
 	}
-	tt.Release(r1.X+10, r3.Y+r3.H/2)
+	tt.Release(ui.Point{X: r1.X + 10, Y: r3.Y + r3.H/2})
 
 	want := []string{idTwo, idThree, idOne}
 	if !slices.Equal(a.config.Playlist.VideoIDs, want) {
@@ -103,13 +104,15 @@ func TestThemeManagementControls(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.themeName = "山景"
+	click("主题名称")
+	tt.Type("山景")
 	click("创建并切换")
 	if a.config.ActiveTheme != "山景" || len(a.config.Playlist.VideoIDs) != 0 {
 		t.Fatal("new theme must start empty")
 	}
 	a.togglePlaylist(idOne)
-	a.themeName = "雪山"
+	click("主题名称")
+	tt.Type("雪山")
 	click("重命名当前主题")
 	if a.config.ActiveTheme != "雪山" || !slices.Equal(a.config.Playlist.VideoIDs, []string{idOne}) {
 		t.Fatal("rename lost current list")
@@ -129,5 +132,30 @@ func TestThemeManagementControls(t *testing.T) {
 	click("删除当前主题")
 	if a.config.ActiveTheme != "默认主题" || !slices.Equal(cfg.Playlist.VideoIDs, a.config.Playlist.VideoIDs) || len(a.config.OtherThemes) != 0 || len(a.config.Media) != 2 {
 		t.Fatal("delete did not restore previous queue and library")
+	}
+}
+
+func TestPlaybackErrorsFollowRuntime(t *testing.T) {
+	a := &application{root: t.TempDir(), host: &fakeHost{}, config: catalog.Default(), section: sectionPlay}
+	a.runtime.UpdatedAtUnix = float64(time.Now().Unix())
+	a.runtime.Errors = []string{"fallback"}
+	tt := ui.NewTester(a.view, 960, 760)
+	defer tt.Close()
+	if !tt.HasText("fallback") {
+		t.Fatal("missing fresh error")
+	}
+	issue := catalog.RuntimeError{Kind: "decodeFailed", Name: "Movie", Detail: "detail"}
+	a.runtime.ErrorDetails = []catalog.RuntimeError{issue}
+	a.live.Notify()
+	tt.Frame()
+	localized := runtimeErrorText(issue, "fallback")
+	if !tt.HasText(localized) || tt.HasText("fallback") {
+		t.Fatal("detail-only update missed")
+	}
+	a.runtime.UpdatedAtUnix -= catalog.RuntimeStaleAfter.Seconds() + 1
+	a.live.Notify()
+	tt.Frame()
+	if tt.HasText(localized) {
+		t.Fatal("stale error still visible")
 	}
 }

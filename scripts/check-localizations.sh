@@ -10,7 +10,7 @@ if [ "$#" -eq 0 ]; then
     printf '%s\n' "$output" >&2
     exit 1
   fi
-  # MyGo v0.11.1 warns, but exits successfully for omitted translations or arguments.
+  # MyGo warns, but exits successfully for omitted translations or arguments.
   if printf '%s\n' "$output" | grep -Eq '^[[:space:]]*(▲|!)[[:space:]]'; then
     echo "The Go localization catalogs have warnings." >&2
     exit 1

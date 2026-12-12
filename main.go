@@ -23,7 +23,6 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/updater"
-	updatenative "github.com/egoist/mygo/plugins/updater/native"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,18 +35,20 @@ const (
 )
 
 type application struct {
-	libraryReady   bool
-	host           platform.Host
-	root           string
-	config         catalog.Config
-	window         *mygo.Window
-	section        string
-	grid           ui.GridState
+	libraryReady bool
+	host         platform.Host
+	root         string
+	config       catalog.Config
+	window       *mygo.Window
+	section      string
+	// Catalog and settings edits remount the page. Playback ticks only update live regions.
+	revision, live *ui.Signal[int]
+	scroll         map[string]*ui.ScrollState
+	page           *ui.Signal[string]
 	library        libraryViewData
 	selected       string
 	rename         string
-	renameHandle   ui.Handle
-	focus          focusTarget
+	focus          *ui.Signal[focusTarget]
 	libraryQuery   string
 	libraryFilter  int
 	themeName      string
@@ -68,6 +69,7 @@ type application struct {
 	displays       []platform.DisplayInfo
 	preview        *ui.VideoPlayer
 	previewWindow  *mygo.Window
+	previewList    *ui.Signal[int]
 	prefs          prefs
 	shareSaveError error
 	share          *sharing // nil when sharing's state could not open
@@ -89,7 +91,7 @@ func buildAppMenu() *mygo.Menu {
 func main() {
 	mygo.App.SetName("Loopwall")
 	// Updates, asked before they install (update.go).
-	mygo.Use(updatenative.Plugin)
+	mygo.Use(updater.Plugin)
 	updatesUsed = true
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the running instance has the arguments: see secondInstance
@@ -295,7 +297,9 @@ func (app *application) finishLibraryLoad(config catalog.Config, err error, migr
 				if browsing {
 					app.setPeers(peers)
 				}
+				changed := err == nil && !slices.Equal(displays, app.displays)
 				if app.share != nil {
+					changed = changed || app.share.status != sharingStatus
 					app.share.status = sharingStatus
 				}
 				app.runtime = r
@@ -304,8 +308,10 @@ func (app *application) finishLibraryLoad(config catalog.Config, err error, migr
 				}
 				app.observeWallpaper(r, stuck, time.Now())
 				app.syncTrayMenu()
-				if app.window != nil {
-					app.window.Invalidate()
+				if changed || app.status != "" {
+					app.invalidate()
+				} else if app.live != nil {
+					app.live.Notify()
 				}
 			})
 		}
@@ -348,8 +354,12 @@ func cloneConfig(c catalog.Config) catalog.Config {
 }
 
 func (a *application) setConfig(config catalog.Config) {
+	mediaChanged := a.previewList != nil && !slices.Equal(a.config.Media, config.Media)
 	a.config = config
 	a.library = libraryViewData{}
+	if mediaChanged {
+		a.previewList.Notify()
+	}
 }
 
 // update applies edit to a copy of the configuration, saves the copy and
@@ -373,6 +383,7 @@ func (a *application) commit(edit func(*catalog.Config)) bool {
 // commitQuiet saves and notifies the extension like commit, but only sets
 // a.status when something fails so repeated drag/step reorders stay silent.
 func (a *application) commitQuiet(edit func(*catalog.Config)) bool {
+	defer a.invalidate()
 	if err := a.update(edit); err != nil {
 		a.status = locales.SaveFailed(problemText(err))
 		return false
@@ -388,6 +399,7 @@ func (a *application) commitQuiet(edit func(*catalog.Config)) bool {
 // finish says how a save, whose result is err, went, and tells the
 // extension of a saved one.
 func (a *application) finish(err error) bool {
+	defer a.invalidate()
 	if err != nil {
 		a.status = locales.SaveFailed(problemText(err))
 		return false
@@ -516,6 +528,7 @@ func (a *application) chooseImport() {
 		return
 	}
 	a.choosingImport = true
+	a.invalidate()
 	parent := a.window
 	go func() {
 		paths, err := openImportDialog(parent)
@@ -550,11 +563,12 @@ func (a *application) importPaths(paths []string, done func(imported int, errs [
 	}
 	if a.importing {
 		a.status = locales.ImportAlreadyRunning()
+		a.invalidate()
 		finish(0, []string{a.status})
 		return
 	}
 	a.importing = true
-	a.section = sectionLibrary
+	a.navigate(sectionLibrary)
 	a.invalidate()
 	paths = slices.Clone(paths)
 	go func() {
@@ -759,9 +773,7 @@ func (a *application) deleteMedia(m catalog.MediaEntry) {
 					a.reapLater()
 				}
 			}
-			if a.window != nil {
-				a.window.Invalidate()
-			}
+			a.invalidate()
 		})
 	}()
 }
@@ -819,7 +831,7 @@ func (a *application) buildTrayMenu() (*mygo.Menu, string) {
 				Subtitle: sub,
 				Badge:    badge,
 				Click: func(*mygo.MenuItem, *mygo.Window) {
-					a.section = sectionPlay
+					a.navigate(sectionPlay)
 					a.open()
 				},
 			})
@@ -828,7 +840,7 @@ func (a *application) buildTrayMenu() (*mygo.Menu, string) {
 	items = append(items,
 		mygo.Separator(),
 		&mygo.MenuItem{ID: "open-library", Label: locales.OpenLibrary(), Click: func(*mygo.MenuItem, *mygo.Window) {
-			a.section = sectionLibrary
+			a.navigate(sectionLibrary)
 			a.open()
 		}},
 		&mygo.MenuItem{ID: "import-videos", Label: locales.ImportVideosMenu(), Click: func(*mygo.MenuItem, *mygo.Window) {

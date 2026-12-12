@@ -6,50 +6,42 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// heldFrames checks that a control held at (x, y) keeps drawing, so the
-// frame of its release comes at once even where a release asks for none,
-// and that let go it draws nothing more. frames counts the view's builds.
+// Retained controls handle the release without rebuilding the view.
 func heldFrames(t *testing.T, tt *ui.Tester, frames *int, x, y float32) {
 	t.Helper()
-	count := func() int {
-		tt.Advance(3 * time.Second) // let animations settle; a lens eases home in about 1.3s
-		*frames = 0
-		tt.Advance(200 * time.Millisecond)
-		return *frames
-	}
-	tt.Press(x, y)
-	tt.Move(x+20, y)
-	if n := count(); n < 8 {
-		t.Fatalf("held: %d frames in 200ms, want a frame every %v", n, 16*time.Millisecond)
-	}
-	tt.Release(x+20, y)
-	if n := count(); n != 0 {
-		t.Fatalf("let go: %d frames in 200ms, want none", n)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: x + 20, Y: y})
+	tt.Advance(3 * time.Second)
+	tt.Release(ui.Point{X: x + 20, Y: y})
+	tt.Advance(3 * time.Second)
+	if *frames != 1 || tt.FrameRequested() {
+		t.Fatalf("builds=%d pending=%v", *frames, tt.FrameRequested())
 	}
 }
 
 // drag presses at from, moves to to in steps and lets go, then settles.
 func drag(tt *ui.Tester, from, to, y float32) {
-	tt.Press(from, y)
+	tt.Press(ui.Point{X: from, Y: y}, 0)
 	for i := 1; i <= 8; i++ {
-		tt.Move(from+(to-from)*float32(i)/8, y)
+		tt.MoveTo(ui.Point{X: from + (to-from)*float32(i)/8, Y: y})
 	}
-	tt.Release(to, y)
+	tt.Release(ui.Point{X: to, Y: y})
 	tt.Advance(time.Second)
 }
 
 func TestGlassSwitch(t *testing.T) {
 	var on bool
 	changes, frames := 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		frames++
-		ui.Column(c).Padding(40).Children(func() {
-			if glassSwitch(c, "test-switch", &on, "开关") {
+		ui.Column().Style(style.Padding(40)).Children(func() {
+			glassSwitch("test-switch", &on, "开关", func() {
 				changes++
-			}
+			})
 		})
 	}, 200, 120)
 	r, _ := tt.Find("开关")
@@ -77,12 +69,12 @@ func TestGlassSwitch(t *testing.T) {
 
 func TestGlassSegmented(t *testing.T) {
 	sel, changes, frames := 0, 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
 		frames++
-		ui.Column(c).Padding(40).Children(func() {
-			if glassSegmented(c, "test-mode", &sel, "模式", "播完一遍", "按时长") {
+		ui.Column().Style(style.Padding(40)).Children(func() {
+			onChange(glassSegmented("test-mode", &sel, "模式", "播完一遍", "按时长").Get, func(mode, _ int) {
 				changes++
-			}
+			})
 		})
 	}, 320, 120)
 	a, _ := tt.Find("播完一遍")
@@ -93,8 +85,8 @@ func TestGlassSegmented(t *testing.T) {
 		do           func()
 		sel, changes int
 	}{
-		{"click second", func() { tt.ClickAt(bx, y); tt.Advance(time.Second) }, 1, 1},
-		{"click first", func() { tt.ClickAt(ax, y); tt.Advance(time.Second) }, 0, 2},
+		{"click second", func() { tt.ClickAt(ui.Point{X: bx, Y: y}); tt.Advance(time.Second) }, 1, 1},
+		{"click first", func() { tt.ClickAt(ui.Point{X: ax, Y: y}); tt.Advance(time.Second) }, 0, 2},
 		{"drag right", func() { drag(tt, ax, bx, y) }, 1, 3},
 		{"drag left", func() { drag(tt, bx, ax, y) }, 0, 4},
 		{"short drag", func() { drag(tt, ax, ax+30, y) }, 0, 4},
@@ -110,11 +102,11 @@ func TestGlassSegmented(t *testing.T) {
 
 func TestGlassSegmentedArrowKeys(t *testing.T) {
 	sel, changes := 0, 0
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Padding(40).Children(func() {
-			if glassSegmented(c, "test-mode", &sel, "模式", "甲", "乙", "丙") {
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Padding(40)).Children(func() {
+			onChange(glassSegmented("test-mode", &sel, "模式", "甲", "乙", "丙").Get, func(mode, _ int) {
 				changes++
-			}
+			})
 		})
 	}, 360, 120)
 	if err := tt.Click("甲"); err != nil {
@@ -152,9 +144,10 @@ func TestLibraryFilterLensMotion(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			current = lookFor(tc.look)
 			a := &application{}
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Column(c).Fill().Padding(24).Background(solidBackground(c.Theme())).Children(func() {
-					a.libraryToolbar(c)
+			tt := ui.NewTester(func() {
+				c := ui.Current()
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Background(solidBackground(c.Theme()))).Children(func() {
+					a.libraryToolbar()
 				})
 			}, 580, 100)
 			tt.SetDark(true)
@@ -195,11 +188,11 @@ func TestLibraryFilterLensMotion(t *testing.T) {
 				}
 			}
 
-			tt.Press(x2, y)
+			tt.Press(ui.Point{X: x2, Y: y}, 0)
 			assertAt("press on another segment", x0)
-			tt.Move(x2-2, y)
+			tt.MoveTo(ui.Point{X: x2 - 2, Y: y})
 			assertAt("below drag threshold", x0)
-			tt.Release(x2-2, y)
+			tt.Release(ui.Point{X: x2 - 2, Y: y})
 			if a.libraryFilter != libraryFilterNotInPlaylist {
 				t.Fatalf("click selected %d", a.libraryFilter)
 			}
@@ -216,15 +209,15 @@ func TestLibraryFilterLensMotion(t *testing.T) {
 			assertAt("settled after click", x2)
 
 			to := x0 + 12
-			tt.Press(x2, y)
-			tt.Move(x2-(x2-x0)*0.18, y)
+			tt.Press(ui.Point{X: x2, Y: y}, 0)
+			tt.MoveTo(ui.Point{X: x2 - (x2-x0)*0.18, Y: y})
 			tt.Advance(17 * time.Millisecond)
-			tt.Move(to, y)
+			tt.MoveTo(ui.Point{X: to, Y: y})
 			assertAt("drag follows pointer", to)
 			if a.libraryFilter != libraryFilterNotInPlaylist {
 				t.Fatalf("drag committed before release: %d", a.libraryFilter)
 			}
-			tt.Release(to, y)
+			tt.Release(ui.Point{X: to, Y: y})
 			if tc.prefs.ReduceMotion {
 				assertAt("reduced motion snap", x0)
 			} else {
@@ -242,8 +235,8 @@ func TestLibraryFilterLensMotion(t *testing.T) {
 			tt.Key(0, ui.KeyHome)
 			tt.Advance(2 * time.Second)
 			assertAt("settled after rapid keyboard changes", x0)
-			if a.libraryFilter != libraryFilterAll || tt.FramePending() {
-				t.Fatalf("final selection=%d frame pending=%t", a.libraryFilter, tt.FramePending())
+			if a.libraryFilter != libraryFilterAll || tt.FrameRequested() {
+				t.Fatalf("final selection=%d frame pending=%t", a.libraryFilter, tt.FrameRequested())
 			}
 		})
 	}
@@ -258,10 +251,8 @@ func TestGlassNav(t *testing.T) {
 		{id: "b", icon: iconPlaylist, label: "乙"},
 		{id: "c", icon: iconSettings, label: "丙"},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		if glassNav(c, &section, items) {
-			changes++
-		}
+	tt := ui.NewTester(func() {
+		glassNav(&section, items, func() { changes++ })
 	}, 240, 160)
 	if err := tt.Click("丙"); err != nil {
 		t.Fatal(err)
@@ -286,10 +277,10 @@ func TestGlassNavIgnoresArrowsWhileTyping(t *testing.T) {
 		{id: "a", icon: iconLibrary, label: "甲"},
 		{id: "b", icon: iconPlaylist, label: "乙"},
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Row(c).Children(func() {
-			glassNav(c, &section, items)
-			ui.TextInput(c, &query).Width(120).Label("输入框")
+	tt := ui.NewTester(func() {
+		ui.Row().Children(func() {
+			glassNav(&section, items)
+			ui.TextInput(bound(&query)).Style(style.Width(120)).Label("输入框")
 		})
 	}, 400, 160)
 	if err := tt.Click("输入框"); err != nil {
@@ -309,18 +300,23 @@ func TestReducedMotionSelection(t *testing.T) {
 		t.Run(control, func(t *testing.T) {
 			var on bool
 			var selected int
-			tt := ui.NewTester(func(c *ui.Context) {
+			var toggle *ui.Signal[bool]
+			var mode *ui.Signal[int]
+			tt := ui.NewTester(func() {
 				if control == "switch" {
-					glassSwitch(c, "test-switch", &on, "开关")
+					toggle = glassSwitch("test-switch", &on, "开关")
 				} else {
-					glassSegmented(c, "test-mode", &selected, "模式", "一", "二")
+					mode = glassSegmented("test-mode", &selected, "模式", "一", "二")
 				}
 			}, 320, 90)
 			tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 			tt.Frame()
 			initial := append([]byte(nil), tt.Image().Pix...)
-			on = true
-			selected = 1
+			if toggle != nil {
+				toggle.Set(true)
+			} else {
+				mode.Set(1)
+			}
 			tt.Frame()
 			immediate := append([]byte(nil), tt.Image().Pix...)
 			tt.Advance(32 * time.Millisecond)

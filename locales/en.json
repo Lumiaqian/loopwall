@@ -17,7 +17,7 @@
   "allDisplays": "All Displays",
   "allowLegacyDetail": "Legacy pairing sends the code to an unverified device. Enable it only to pair with an older Loopwall version.",
   "allowLegacyPairing": "Allow Legacy Loopwall Pairing (Insecure)",
-  "appCredits": "{version} · Based on Phosphene v1.11.4 · MyGo v0.11.1 · MIT License",
+  "appCredits": "{version} · Based on Phosphene v1.11.4 · MyGo v1.0.0-beta.11 · MIT License",
   "appNotReady": "Loopwall is still starting. Try again shortly.",
   "appearance": "Appearance",
   "appearanceMode": "Mode",

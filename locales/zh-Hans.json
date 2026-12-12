@@ -38,7 +38,7 @@
   "allDisplays": "所有显示器",
   "allowLegacyDetail": "旧版方式会把当前配对码交给尚未核验身份的对端。只在与旧版配对时打开。",
   "allowLegacyPairing": "允许旧版 Loopwall 配对（不安全）",
-  "appCredits": "{version} · 基于 Phosphene v1.11.4 · MyGo v0.11.1 · MIT License",
+  "appCredits": "{version} · 基于 Phosphene v1.11.4 · MyGo v1.0.0-beta.11 · MIT License",
   "@appCredits": {
     "placeholders": {
       "version": {

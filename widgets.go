@@ -3,117 +3,111 @@ package main
 import (
 	"github.com/Lumiaqian/mygo-ui-sdk/tahoe"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // Building blocks the pages share.
 
 // overlay makes e cover its parent, over what comes before it.
-func overlay(e ui.Element) ui.Element { return e.Absolute().Top(0).Left(0).Right(0).Bottom(0) }
+func overlay(e ui.Element) ui.Element {
+	return e.Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0))
+}
 
 // sectionTitle heads a group of settings: an icon and a title, on the
 // backdrop.
-func sectionTitle(c *ui.Context, svg *ui.SVG, s string) {
-	current.onBackdrop(c, ui.Row(c).Gap(6).AlignItems(ui.Center), true).Children(func() {
-		drawIcon(c, svg, 14, c.Theme().Text)
-		ui.Text(c, s).FontSize(tahoe.TextSize(c, 13)).Bold()
+func sectionTitle(svg *ui.SVG, s string) {
+	current.onBackdrop(ui.Row().Style(style.Gap(6), style.Align(style.Center)), true).Children(func() {
+		drawIcon(svg, 14, style.Palette.Text)
+		ui.Text(s).Style(style.FontSize(tahoe.TextSize(13)), style.FontWeight(style.Bold))
 	})
 }
 
 // group is a rounded panel of rows, as System Settings draws them, on the
 // content layer.
-func group(c *ui.Context, fn func()) {
-	current.fillContent(c, ui.Column(c).FillWidth().Radius(14)).Children(fn)
+func group(fn func()) {
+	current.fillContent(ui.Column().Style(style.Width(style.Fill), style.Radius(14))).Children(fn)
 }
 
-func groupRow(c *ui.Context, title, detail string, control func()) {
-	t := c.Theme()
-	ui.Row(c).Gap(16).AlignItems(ui.Center).Padding(12, 14).FillWidth().Children(func() {
-		ui.Column(c).Gap(3).Grow(1).MinWidth(0).Children(func() {
-			ui.Text(c, title)
+func groupRow(title, detail string, control func()) {
+	ui.Row().Style(style.Gap(16), style.Align(style.Center), style.Padding(12, 14), style.Width(style.Fill)).Children(func() {
+		ui.Column().Style(style.Gap(3), style.Grow(1), style.MinWidth(0)).Children(func() {
+			ui.Text(title)
 			if detail != "" {
-				ui.Text(c, detail).FontSize(tahoe.TextSize(c, 11)).TextColor(t.TextMuted)
+				ui.Text(detail).Style(style.FontSize(tahoe.TextSize(11)), style.TextColor(style.Palette.TextMuted))
 			}
 		})
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(control)
+		ui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(control)
 	})
 }
 
 // glassButton is a capsule of interactive glass; prominent tints it with
 // the accent, for the page's main action.
-func glassButton(c *ui.Context, key string, svg *ui.SVG, label string, prominent bool) ui.Element {
-	t := c.Theme()
-	g, fg := glass.Glass{Interactive: true}, t.Text
+func glassButton(key string, svg *ui.SVG, label string, prominent bool) ui.Element {
+	g, fg := glass.Glass{Interactive: true}, style.Palette.Text
 	if prominent {
-		g.Tint, fg = t.Accent, t.AccentText
+		g.Tint, fg = style.Palette.Accent, style.Palette.AccentText
 	}
-	b := current.fillControl(c, ui.ButtonBase(c.Key(key)).Padding(8, 16).Gap(6).Radius(999), g).TextColor(fg).Label(label)
+	b := current.fillControl(ui.ButtonBase().Key(key).Style(style.Padding(8, 16), style.Gap(6), style.Radius(999)), g).Style(style.TextColor(fg)).Label(label)
 	b.Children(func() {
 		if svg != nil {
-			drawIcon(c, svg, c.Theme().FontSize, fg)
+			drawIcon(svg, tahoe.TextSize(13), fg)
 		}
-		ui.Text(c, label).FontWeight(600).SingleLine()
+		ui.Text(label).Style(style.FontWeight(600), style.SingleLine(true))
 	})
 	return b
 }
 
 // switchRow leaves the visible title to the switch.
-func switchRow(c *ui.Context, detail string, control func()) {
-	ui.Column(c).FillWidth().Padding(12, 14).Gap(3).Children(func() {
+func switchRow(detail string, control func()) {
+	ui.Column().Style(style.Width(style.Fill), style.Padding(12, 14), style.Gap(3)).Children(func() {
 		control()
-		ui.Text(c, detail).FontSize(tahoe.TextSize(c, 11)).TextColor(c.Theme().TextMuted)
+		ui.Text(detail).Style(style.FontSize(tahoe.TextSize(11)), style.TextColor(style.Palette.TextMuted))
 	})
 }
 
-func mediaPill(c *ui.Context, label string) ui.Element {
-	if current.glass || c.Preferences().ReduceTransparency {
-		return tahoe.MediaPill(c, label).PassThrough()
+func mediaPill(label string) ui.Element {
+	c := ui.Current()
+	if current.glass || ui.Untrack(c.Preferences).ReduceTransparency {
+		return tahoe.MediaPill(label).PassThrough(true)
 	}
-	return mediaSurface(c, ui.Row(c).PassThrough().Radius(999).Padding(3, 9)).Children(func() { ui.Text(c, label).FontSize(tahoe.TextSize(c, 12)).FontWeight(600) })
+	return mediaSurface(ui.Row().PassThrough(true).Style(style.Radius(999), style.Padding(3, 9))).Children(func() { ui.Text(label).Style(style.FontSize(tahoe.TextSize(12)), style.FontWeight(600)) })
 }
 
 // playlistBadge keeps the playlist order in the app accent.
-func playlistBadge(c *ui.Context, text string) ui.Element {
-	t := c.Theme()
-	return current.fillControl(c, ui.Box(c).PassThrough().Padding(3, 9).Radius(999), glass.Glass{Tint: t.Accent}).Children(func() {
-		ui.Text(c, text).FontSize(tahoe.TextSize(c, 11)).FontWeight(600).TextColor(t.AccentText)
+func playlistBadge(text string) ui.Element {
+	return current.fillControl(ui.Box().PassThrough(true).Style(style.Padding(3, 9), style.Radius(999)), glass.Glass{Tint: style.Palette.Accent}).Children(func() {
+		ui.Text(text).Style(style.FontSize(tahoe.TextSize(11)), style.FontWeight(600), style.TextColor(style.Palette.AccentText))
 	})
 }
 
-func iconButton(c *ui.Context, key string, svg *ui.SVG, label string) ui.Element {
-	t := c.Theme()
-	b := ui.ButtonBase(c.Key(key)).Size(28, 28).Radius(6).Center().TextColor(t.TextMuted).Label(label).Tooltip(label)
-	switch {
-	case b.Pressed():
-		b.Background(t.SurfacePressed).TextColor(t.Text)
-	case b.Hovered():
-		b.Background(t.SurfaceHover).TextColor(t.Text)
-	}
-	b.Children(func() { drawIcon(c, svg, 15, c.Theme().Text) })
+func iconButton(key string, svg *ui.SVG, label string) ui.Element {
+	b := ui.ButtonBase().Key(key).Style(style.Width(28), style.Height(28), style.Radius(6), style.Align(style.Center), style.Justify(style.Center), style.TextColor(style.Palette.TextMuted)).Label(label).Tooltip(label)
+	b.Style(style.Hover(style.Background(style.Palette.SurfaceHover)), style.Pressed(style.Background(style.Palette.SurfacePressed)))
+	b.Children(func() { drawIcon(svg, 15, style.Palette.Text) })
 	return b
 }
 
-func thumbBox(c *ui.Context, bm *ui.Bitmap, w, h, r float32) ui.Element {
-	t := c.Theme()
-	return ui.Box(c).Size(w, h).Shrink(0).Radius(r).Clip().Background(t.SurfaceHover).Center().TextColor(t.TextMuted).Children(func() {
+func thumbBox(bm *ui.Bitmap, w, h, r float32) ui.Element {
+	c := ui.Current()
+	return ui.Box().Style(style.Width(w), style.Height(h), style.NoShrink(true), style.Radius(r), style.Overflow(style.Clip), style.Background(style.Palette.SurfaceHover), style.Align(style.Center), style.Justify(style.Center), style.TextColor(style.Palette.TextMuted)).Children(func() {
 		if bm != nil {
-			ui.Image(c, bm).Size(w, h).Fit(ui.Cover)
+			ui.Image(bm).Fit(ui.Cover).Style(style.Width(w), style.Height(h))
 		} else {
-			drawIcon(c, iconFilm, c.Theme().FontSize, c.Theme().TextMuted)
+			drawIcon(iconFilm, ui.Untrack(c.Theme).FontSize, style.Palette.TextMuted)
 		}
 	})
 }
 
-func emptyState(c *ui.Context, svg *ui.SVG, title, detail string, action ...func()) {
-	t := c.Theme()
-	ui.Column(c).Grow(1).FillWidth().Center().Gap(10).Padding(40).Children(func() {
-		ui.Box(c).Size(64, 64).Radius(18).Center().Background(t.Accent.Alpha(0.12)).TextColor(t.Accent).Children(func() {
-			drawIcon(c, svg, 28, t.Accent)
+func emptyState(svg *ui.SVG, title, detail string, action ...func()) {
+	ui.Column().Style(style.Grow(1), style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(10), style.Padding(40)).Children(func() {
+		ui.Box().Style(style.Width(64), style.Height(64), style.Radius(18), style.Align(style.Center), style.Justify(style.Center), style.Background(style.Palette.Accent.Alpha(0.12)), style.TextColor(style.Palette.Accent)).Children(func() {
+			drawIcon(svg, 28, style.Palette.Accent)
 		})
-		ui.Text(c, title).FontSize(tahoe.TextSize(c, 16)).Bold()
-		ui.Text(c, detail).FontSize(tahoe.TextSize(c, 12)).TextColor(t.TextMuted)
+		ui.Text(title).Style(style.FontSize(tahoe.TextSize(16)), style.FontWeight(style.Bold))
+		ui.Text(detail).Style(style.FontSize(tahoe.TextSize(12)), style.TextColor(style.Palette.TextMuted))
 		if len(action) > 0 && action[0] != nil {
-			ui.Box(c).Margin(6, 0, 0, 0).Children(action[0])
+			ui.Box().Style(style.Margin(6, 0, 0, 0)).Children(action[0])
 		}
 	})
 }
