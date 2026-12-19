@@ -10,7 +10,6 @@ struct HostedSurface: @unchecked Sendable {
     let rootLayer: CALayer
     var renderer: VideoRenderer?
     let displayID: UInt32?
-    var videoID: String?
     /// Set from the acquire's `isPreview` flag. `hasLiveRenderer(onDisplay:isPreview:)`
     /// filters on it so a preview-first / desktop-second boot doesn't take the desktop
     /// acquire for a switch (which would defer its reply and leave the desktop black).
@@ -22,6 +21,8 @@ struct HostedSurface: @unchecked Sendable {
     /// A `VideoRenderer.create` is in flight for this surface. Stops a racing acquire
     /// from building a duplicate renderer on the same root layer.
     var creationClaim = RendererClaim()
+    /// A callback without a WallpaperID is scoped to the acquiring connection.
+    var anonymousOwner: UUID?
 }
 
 /// Owns every hosted surface's resources, keyed by surface. Playback decisions live in
@@ -59,10 +60,11 @@ final class SurfaceRegistry: Sendable {
     /// Claim the right to create this surface's renderer. True only when the surface
     /// has no renderer and no create in flight, in which case a create is marked
     /// pending. This is what keeps racing desktop + preview acquires to one renderer.
-    func claimRendererCreate(for key: SurfaceKey, root: CALayer) -> Bool {
+    private func claimRendererCreate(for key: SurfaceKey, root: CALayer) -> Bool {
         let identity = ObjectIdentifier(root)
         let claimed = lock.withLock { contents -> Bool in
-            guard var surface = contents.surfaces[key], surface.renderer == nil,
+            guard contents.keyForWallpaperUUID[key.surfaceUUID] == key,
+                  var surface = contents.surfaces[key], surface.renderer == nil,
                   surface.creationClaim.reserve(root: identity, expected: ObjectIdentifier(surface.rootLayer)) else { return false }
             contents.surfaces[key] = surface
             return true
@@ -71,19 +73,66 @@ final class SurfaceRegistry: Sendable {
         return claimed
     }
 
-    /// A completion owns only its original layer tree. Check identity and consume
-    /// the pending claim together so an old completion cannot change a new surface.
-    func finishRendererCreate(for key: SurfaceKey, root: CALayer, renderer: VideoRenderer? = nil, videoID: String? = nil) -> Bool {
+    /// The lifecycle queue serializes the ownership check, attachment and publication
+    /// with resize and teardown. Never hold the registry lock across a CA transaction.
+    private func consumeClaim(for key: SurfaceKey, root: CALayer) -> Bool {
         let identity = ObjectIdentifier(root)
         return lock.withLock { contents in
             guard var surface = contents.surfaces[key], surface.creationClaim.finish(root: identity) else { return false }
-            if let renderer {
-                surface.renderer = renderer
-                surface.videoID = videoID
-            }
             contents.surfaces[key] = surface
-            return true
+            return contents.keyForWallpaperUUID[key.surfaceUUID] == key
         }
+    }
+
+    /// The initial acquire, a re-acquire and a playlist repair share one attach path.
+    /// Completion reports whether it is safe to hand this context to WallpaperAgent.
+    func startRenderer(
+        for key: SurfaceKey, root: CALayer, url: URL, progress: DisplayProgress,
+        still: CGImage? = nil, coldStart: Bool = false, completion: (@Sendable (Bool) -> Void)? = nil,
+    ) {
+        guard claimRendererCreate(for: key, root: root) else {
+            completion?(isLive(key, root: root))
+            return
+        }
+        let boxedRoot = SendableBox(value: root)
+        Task {
+            let renderer: VideoRenderer
+            do {
+                renderer = try await VideoRenderer.create(videoURL: url, position: progress.positionSeconds)
+            } catch {
+                Lifecycle.queue.async { [self] in
+                    let live = consumeClaim(for: key, root: boxedRoot.value)
+                    if live {
+                        PlaylistController.shared.mediaFailed(progress.videoID, message: error.localizedDescription)
+                    }
+                    completion?(live)
+                }
+                return
+            }
+            Lifecycle.queue.async { [self] in
+                guard consumeClaim(for: key, root: boxedRoot.value) else {
+                    completion?(false)
+                    return
+                }
+                let seeded = renderer.attach(to: boxedRoot.value, stillImage: still)
+                lock.withLock { $0.surfaces[key]?.renderer = renderer }
+                let replied = coldStart && seeded
+                if replied { completion?(true) }
+                Task {
+                    await PlaybackStore.shared.follow(renderer, surface: key)
+                    await renderer.start()
+                    if !replied, let completion {
+                        Lifecycle.queue.async { [self] in
+                            completion(isLive(key, root: boxedRoot.value))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func isLive(_ key: SurfaceKey, root: CALayer) -> Bool {
+        self.key(forWallpaperID: key.surfaceUUID) == key && surface(for: key)?.rootLayer === root
     }
 
     /// Record a surface's geometry, returning the surface only when it changed since
@@ -101,23 +150,15 @@ final class SurfaceRegistry: Sendable {
         }
     }
 
-    /// Record the choice a surface shows after an in-place `switchVideo`.
-    func updateVideoID(_ videoID: String?, for key: SurfaceKey) {
-        lock.withLock { $0.surfaces[key]?.videoID = videoID }
-    }
-
-    /// Run `body` for each renderer, outside the lock.
-    func forEachRenderer(_ body: (VideoRenderer) -> Void) {
-        let renderers = lock.withLock { $0.surfaces.values.compactMap(\.renderer) }
-        renderers.forEach(body)
-    }
-
     /// Stop one surface's renderer and invalidate its context, leaving the others
     /// playing. Returns whether there was anything to tear down.
     @discardableResult
     func tearDown(_ key: SurfaceKey) -> Bool {
-        PlaylistController.shared.checkpoint()
-        guard let removed = lock.withLock({ $0.surfaces.removeValue(forKey: key) }) else { return false }
+        let removed = lock.withLock { contents -> HostedSurface? in
+            guard contents.keyForWallpaperUUID[key.surfaceUUID] != key else { return nil }
+            return contents.surfaces.removeValue(forKey: key)
+        }
+        guard let removed else { return false }
         removed.renderer?.stop()
         invalidateRemoteContext(removed.caContext)
         return true
@@ -140,12 +181,32 @@ final class SurfaceRegistry: Sendable {
 
     // MARK: - WallpaperID mapping
 
-    func register(wallpaperID uuid: UUID, as key: SurfaceKey) {
-        lock.withLock { $0.keyForWallpaperUUID[uuid] = key }
+    func register(_ key: SurfaceKey, anonymousOwner: UUID? = nil) -> SurfaceKey? {
+        lock.withLock {
+            $0.surfaces[key]?.anonymousOwner = anonymousOwner
+            return $0.keyForWallpaperUUID.updateValue(key, forKey: key.surfaceUUID)
+        }
+    }
+
+    func anonymousKey(for owner: UUID) -> SurfaceKey? {
+        lock.withLock { contents in
+            var match: SurfaceKey?
+            for key in contents.keyForWallpaperUUID.values where contents.surfaces[key]?.anonymousOwner == owner {
+                guard match == nil else { return nil }
+                match = key
+            }
+            return match
+        }
     }
 
     func key(forWallpaperID uuid: UUID) -> SurfaceKey? {
         lock.withLock { $0.keyForWallpaperUUID[uuid] }
+    }
+
+    func surface(forWallpaperID uuid: UUID) -> HostedSurface? {
+        lock.withLock { contents in
+            contents.keyForWallpaperUUID[uuid].flatMap { contents.surfaces[$0] }
+        }
     }
 
     func forget(wallpaperID uuid: UUID) {
@@ -168,6 +229,13 @@ final class SurfaceRegistry: Sendable {
 /// otherwise pin a tree (escalating composite cost / gray, reset only by
 /// `killall WallpaperAgent`).
 func invalidateRemoteContext(_ caContext: AnyObject) {
+    if let context = caContext as? CAContext {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        context.layer = nil
+        CATransaction.commit()
+        CATransaction.flush()
+    }
     let sel = NSSelectorFromString("invalidate")
     guard let object = caContext as? NSObject, object.responds(to: sel) else { return }
     object.perform(sel)

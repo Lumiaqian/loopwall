@@ -12,6 +12,15 @@ nonisolated enum GeometryVerdict: Equatable {
     /// re-acquires with the new destination (issue #21), so the layout is left alone.
     case differentPixels
 
+    /// Validate both point and backing dimensions before setting a CALayer frame
+    /// or converting a size received over XPC into integer snapshot dimensions.
+    static func usable(size: CGSize, scale: CGFloat) -> Bool {
+        let limit = CGFloat(Int32.max)
+        return scale > 0 && scale <= limit && size.width > 0 && size.height > 0
+            && size.width <= limit && size.height <= limit
+            && (1 ... limit).contains(size.width * scale) && (1 ... limit).contains(size.height * scale)
+    }
+
     static func decide(
         laidOutSize: CGSize,
         laidOutScale: CGFloat,

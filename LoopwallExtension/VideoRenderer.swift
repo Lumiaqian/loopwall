@@ -148,9 +148,7 @@ final class VideoRenderer: @unchecked Sendable {
 
     @MainActor
     static func create(
-        rootLayer: CALayer,
         videoURL: URL,
-        stillImage: CGImage? = nil,
         position: Double = 0,
     ) async throws -> VideoRenderer {
         let (asset, track, duration) = try await retryRendererCreation {
@@ -158,8 +156,6 @@ final class VideoRenderer: @unchecked Sendable {
         }
         let displayLayer = AVSampleBufferDisplayLayer()
         displayLayer.videoGravity = .resizeAspectFill
-        displayLayer.frame = rootLayer.bounds
-        displayLayer.contentsScale = rootLayer.contentsScale
         // Opaque: the per-surface context fix (each Space/lock surface owns its own
         // CAContext) is what stops the black, not this layer's opacity. Leaving the
         // layer non-opaque only adds a per-frame blend against what's behind it, which
@@ -171,14 +167,11 @@ final class VideoRenderer: @unchecked Sendable {
         // Agent hosts our context the instant we reply, and without this an as-yet-empty
         // layer flashes black (the residual "black still"). Apple sets this on every AVSBDL.
         setDisallowsVideoLayerDisplayCompositing(displayLayer, true)
-        // Added to the tree in init() inside an action-free transaction (below).
 
         return try VideoRenderer(
-            rootLayer: rootLayer,
             displayLayer: displayLayer,
             asset: asset,
             videoTrack: track,
-            stillImage: stillImage,
             position: position, duration: duration,
         )
     }
@@ -200,11 +193,9 @@ final class VideoRenderer: @unchecked Sendable {
 
     @MainActor
     private init(
-        rootLayer: CALayer,
         displayLayer: AVSampleBufferDisplayLayer,
         asset: AVURLAsset,
         videoTrack: AVAssetTrack,
-        stillImage: CGImage?,
         position: Double, duration: Double,
     ) throws {
         self.duration = duration
@@ -231,33 +222,27 @@ final class VideoRenderer: @unchecked Sendable {
         // the first batch of frames to be considered "late" and dropped.
         CMTimebaseSetRate(timebase, rate: 0.0)
         displayLayer.controlTimebase = timebase
+    }
 
-        // Install the layers and seed the still in ONE action-free transaction, so
-        // Core Animation doesn't play an implicit "onOrderIn" animation (the video
-        // appearing to zoom/fade in). The still is an IOSurface-backed sample buffer
-        // at PTS 0 — unlike CALayer.contents (black when hosted cross-process) it
-        // composites into WallpaperAgent's CALayerHost, so the desktop shows the
-        // still immediately; the video's first real frame (also PTS 0) plays over it
-        // once rate=1.
+    /// Called once on Lifecycle.queue, after checking ownership of the hosted root.
+    /// Preparing an asset never touches a live (or already invalidated) layer tree.
+    @discardableResult
+    func attach(to rootLayer: CALayer, stillImage: CGImage? = nil) -> Bool {
+        let still = stillImage.flatMap(makeStillSampleBuffer)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        displayLayer.frame = rootLayer.bounds
+        displayLayer.contentsScale = rootLayer.contentsScale
         rootLayer.addSublayer(displayLayer)
-        traceLog("  [Renderer #\(debugID)] CREATED for \(asset.url.lastPathComponent), displayLayer=\(ObjectIdentifier(displayLayer)), rootLayer sublayers=\((rootLayer.sublayers?.count ?? 0))")
-        if let stillImage, let stillBuffer = makeStillSampleBuffer(from: stillImage) {
-            // Tag DisplayImmediately so the still is shown the instant it's enqueued,
-            // rather than waiting on the control timebase (which is frozen at rate 0 here).
-            // Without this the frame can sit undisplayed → the layer reads empty → black.
-            Self.setDisplayImmediately(stillBuffer)
-            renderer.enqueue(stillBuffer)
-            traceLog("  [Renderer #\(debugID)] Seeded still into display layer (\(stillImage.width)x\(stillImage.height))")
-        } else {
-            traceLog("  [Renderer #\(debugID)] No still to seed (stillImage present: \(stillImage != nil))")
+        if let still {
+            Self.setDisplayImmediately(still)
+            renderer.enqueue(still)
         }
+        // The hosted video layer owns the IOSurface still from here on.
+        rootLayer.contents = nil
         CATransaction.commit()
-        // flush() (not just commit()) is what pushes the layer tree to the render
-        // server for a REMOTE context — without it the still never reaches the
-        // WindowServer and the desktop stays black until a later flush.
         CATransaction.flush()
+        return still != nil
     }
 
     /// Start playback and return once the first frame is on screen.
@@ -322,21 +307,6 @@ final class VideoRenderer: @unchecked Sendable {
             scheduleDeepPause()
         }
         feedFromCurrentReader()
-    }
-
-    /// Re-frame the video layer to a new destination geometry (points) and backing
-    /// scale, used when a display reconnects at, or switches to, a different
-    /// resolution. The layer fills the root with `resizeAspectFill`, so re-framing it
-    /// to the full bounds is all that's needed. Synchronous, inside an action-free
-    /// flushed transaction, like the acquire path's own layer mutations.
-    func resize(to destSize: CGSize, scale: CGFloat) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        displayLayer.frame = CGRect(origin: .zero, size: destSize)
-        displayLayer.contentsScale = scale
-        CATransaction.commit()
-        CATransaction.flush()
-        traceLog("  [resize #\(debugID)] → \(destSize) @\(scale)x")
     }
 
     private func recordFailure(_ url: URL) {
@@ -443,7 +413,11 @@ final class VideoRenderer: @unchecked Sendable {
             CMTimebaseSetRate(timebase, rate: 0)
             releaseReaders()
         }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         displayLayer.removeFromSuperlayer()
+        CATransaction.commit()
+        CATransaction.flush()
     }
 
     func setFollowTask(_ task: Task<Void, Never>) {

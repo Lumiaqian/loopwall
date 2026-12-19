@@ -7,14 +7,62 @@ func traceLog(_: @autoclosure () -> String) {}
 
 @main
 struct RendererTest {
+    private static func testSurfaceRetirement(_ url: URL) async {
+        let registry = SurfaceRegistry.shared
+        let key = SurfaceKey(displayID: 7, surfaceUUID: UUID())
+        let old = HostedSurface(
+            caContext: NSObject(), contextId: 10, rootLayer: CALayer(), renderer: nil, displayID: 7,
+            isPreview: false, destSize: CGSize(width: 640, height: 360), scaleFactor: 1,
+        )
+        let replacement = HostedSurface(
+            caContext: NSObject(), contextId: 11, rootLayer: CALayer(), renderer: nil, displayID: 7,
+            isPreview: false, destSize: old.destSize, scaleFactor: 2,
+        )
+        let live = await withCheckedContinuation { continuation in
+            Lifecycle.queue.async {
+                registry.install(old, for: key)
+                _ = registry.register(key)
+                let progress = DisplayProgress(displayKey: "test", videoID: "sample")
+                registry.startRenderer(for: key, root: old.rootLayer, url: url, progress: progress) {
+                    continuation.resume(returning: $0)
+                }
+                registry.forget(wallpaperID: key.surfaceUUID)
+                precondition(registry.tearDown(key))
+                registry.install(replacement, for: key)
+                let formerOwner = UUID(), owner = UUID()
+                _ = registry.register(key, anonymousOwner: formerOwner)
+                _ = registry.register(key, anonymousOwner: owner)
+                precondition(registry.anonymousKey(for: formerOwner) == nil && registry.anonymousKey(for: owner) == key)
+                precondition(!registry.tearDown(key))
+            }
+        }
+        precondition(!live && old.rootLayer.sublayers?.isEmpty != false)
+        precondition(registry.surface(forWallpaperID: key.surfaceUUID)?.contextId == 11)
+        precondition(replacement.rootLayer.sublayers?.isEmpty != false)
+        Lifecycle.queue.sync {
+            registry.forget(wallpaperID: key.surfaceUUID)
+            precondition(registry.tearDown(key) && !registry.tearDown(key))
+        }
+        print("PASS: a delayed acquire cannot publish a retired context or modify its replacement")
+    }
+
     @MainActor
     static func main() async throws {
         let first = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
         let second = URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL
         precondition(first != second)
+        await testSurfaceRetirement(first)
+        precondition(WallpaperXPCHandler.fallbackSurfaceUUID(forDisplay: 7, isPreview: true) != WallpaperXPCHandler.fallbackSurfaceUUID(forDisplay: 7, isPreview: false))
         let root = CALayer()
         root.frame = CGRect(x: 0, y: 0, width: 1_920, height: 1_080)
-        let renderer = try await VideoRenderer.create(rootLayer: root, videoURL: first)
+        let renderer = try await VideoRenderer.create(videoURL: first)
+        renderer.attach(to: root)
+        let surface = HostedSurface(
+            caContext: NSObject(), contextId: 9, rootLayer: root, renderer: renderer,
+            displayID: 7, isPreview: false, destSize: root.bounds.size, scaleFactor: 1,
+        )
+        layOutSurface(surface, destSize: CGSize(width: 960, height: 540), scaleFactor: 2)
+        precondition(renderer.displayLayer.frame == root.bounds && renderer.displayLayer.contentsScale == 2)
         await renderer.start()
         try await Task.sleep(for: .milliseconds(450))
         let initial = renderer.clockSample()

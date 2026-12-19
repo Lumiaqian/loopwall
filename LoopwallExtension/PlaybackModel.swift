@@ -7,6 +7,7 @@ let playlistChoiceID = "managed-playlist"
 nonisolated struct SurfaceKey: Hashable, Sendable, CustomStringConvertible {
     let displayID: UInt32
     let surfaceUUID: UUID
+    var isPreview = false
     var description: String {
         "display \(displayID)/\(surfaceUUID.uuidString.prefix(8))"
     }
@@ -48,7 +49,7 @@ nonisolated enum PlaybackEvent: Sendable {
     case surfaceAcquired(SurfaceKey, displayID: UInt32?, role: SurfaceRole, choice: String?)
     case surfaceRemoved(SurfaceKey)
     case surfaceInvalidated(SurfaceKey)
-    case agentUpdate(SurfaceKey?, mode: PresentationMode, activity: ActivityState)
+    case agentUpdate(SurfaceKey, mode: PresentationMode, activity: ActivityState)
     case screenLockChanged(Bool)
     case displaysAsleepChanged(Bool)
     case powerSavingSettingChanged(Bool)
@@ -72,9 +73,8 @@ nonisolated enum PlaybackReducer {
         case let .surfaceRemoved(key): next.surfaces[key] = nil
         case let .surfaceInvalidated(key): next.surfaces[key]?.activity = .suspended
         case let .agentUpdate(key, mode, activity):
-            for key in key.map({ [$0] }) ?? Array(next.surfaces.keys) {
-                next.surfaces[key]?.mode = mode; next.surfaces[key]?.activity = activity
-            }
+            next.surfaces[key]?.mode = mode
+            next.surfaces[key]?.activity = activity
         case let .screenLockChanged(locked): next.screenLocked = locked
         case let .displaysAsleepChanged(asleep): next.displaysAsleep = asleep
         case let .powerSavingSettingChanged(enabled): next.powerSaving = enabled

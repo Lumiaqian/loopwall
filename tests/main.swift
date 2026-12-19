@@ -109,6 +109,20 @@ powerState = PlaybackReducer.reduce(powerState, .powerSavingSettingChanged(false
 require(PlaybackReducer.targets(powerState).values.allSatisfy { $0.policy == .full }, "turning the setting off resumes")
 print("PASS: optional power saving")
 
+let sharedID = UUID()
+let desktop = SurfaceKey(displayID: 1, surfaceUUID: sharedID)
+let preview = SurfaceKey(displayID: 1, surfaceUUID: sharedID, isPreview: true)
+var roles = PlaybackReducer.reduce(PlaybackState(), .surfaceAcquired(desktop, displayID: 1, role: .desktop, choice: playlistChoiceID))
+roles = PlaybackReducer.reduce(roles, .surfaceAcquired(preview, displayID: 1, role: .preview, choice: playlistChoiceID))
+roles = PlaybackReducer.reduce(roles, .surfaceInvalidated(desktop))
+roles = PlaybackReducer.reduce(roles, .agentUpdate(preview, mode: .idle, activity: .active))
+require(PlaybackReducer.targets(roles)[desktop] == .paused && PlaybackReducer.targets(roles)[preview]?.policy == .full, "preview cannot reactivate an invalidated desktop")
+require(GeometryVerdict.usable(size: CGSize(width: 1_728, height: 1_117), scale: 2), "Retina geometry accepted")
+for invalid in [CGFloat.zero, -1, .nan, .infinity, .greatestFiniteMagnitude] {
+    require(!GeometryVerdict.usable(size: CGSize(width: invalid, height: 1_080), scale: 2), "reject invalid point dimensions")
+    require(!GeometryVerdict.usable(size: CGSize(width: 1_920, height: 1_080), scale: invalid), "reject invalid or overflowing scale")
+}
+
 let fixtureDirectory = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
 let goRuntime = try JSONDecoder().decode(RuntimeState.self, from: Data(contentsOf: fixtureDirectory.appendingPathComponent("go-runtime.json")))
 require(goRuntime.displays[0].displayKey == "display-A" && goRuntime.displays[0].positionSeconds == 61.5, "Go runtime is read in seconds")

@@ -171,13 +171,12 @@ final class PlaylistController: @unchecked Sendable {
             PowerMonitor.refresh() // posts only when the conditions changed
         }
         let state = PlaybackStore.snapshot
-        let previewPlaylist = playlist
         var tally = TickTally()
         let grouped = Dictionary(grouping: state.surfaces.filter { $0.value.role == .desktop }, by: { displayKeys[$0.key.displayID] ?? "" })
         for (key, surfaces) in grouped where !key.isEmpty {
             tickDisplay(key: key, surfaces: surfaces, state: state, tally: &tally)
         }
-        refreshPreviews(playlist: previewPlaylist, open: &tally.open)
+        refreshPreviews(state: state, open: &tally.open)
         applied = applied.filter { tally.seenRenderers.contains($0.key) }
         activeKeys = tally.active; lastOpenIDs = tally.open
         powerSavingActive = state.pausedForPower
@@ -281,8 +280,11 @@ final class PlaylistController: @unchecked Sendable {
         tally: inout TickTally,
     ) {
         let (surfaceKey, surface) = entry
+        let target = CGDisplayIsActive(surfaceKey.displayID) == 0 ? .paused : PlaybackReducer.target(for: surface, in: state)
         guard let renderer = SurfaceRegistry.shared.surface(for: surfaceKey)?.renderer else {
-            attachRenderer(to: surfaceKey, progress: sessions[key])
+            if target.policy == .full {
+                attachRenderer(to: surfaceKey, progress: sessions[key])
+            }
             return
         }
         tally.seenRenderers.insert(renderer.debugID)
@@ -291,7 +293,7 @@ final class PlaylistController: @unchecked Sendable {
         for url in sample.openURLs {
             tally.open.insert(url.deletingLastPathComponent().lastPathComponent)
         }
-        if playable.isEmpty {
+        if playable.isEmpty || target.policy == .paused {
             renderer.apply(.paused)
             return
         }
@@ -309,20 +311,21 @@ final class PlaylistController: @unchecked Sendable {
         if decision.markApplied {
             applied[renderer.debugID] = current.videoID
         }
-        let target = CGDisplayIsActive(surfaceKey.displayID) == 0 ? .paused : PlaybackReducer.target(for: surface, in: state)
         renderer.apply(target)
     }
 
     /// Previews follow the playlist's first item.
-    private func refreshPreviews(playlist: PlayablePlaylist, open: inout Set<String>) {
-        for surfaceKey in SurfaceRegistry.shared.surfaceKeys {
-            guard let surface = SurfaceRegistry.shared.surface(for: surfaceKey), surface.isPreview, let renderer = surface.renderer else { continue }
+    private func refreshPreviews(state: PlaybackState, open: inout Set<String>) {
+        for (surfaceKey, surface) in state.surfaces where surface.role == .preview {
+            guard let renderer = SurfaceRegistry.shared.surface(for: surfaceKey)?.renderer else { continue }
             for url in renderer.clockSample().openURLs {
                 open.insert(url.deletingLastPathComponent().lastPathComponent)
             }
             // Keep previews current after edits, without creating any persistent session.
-            if let first = playlist.entries.first, let url = index.url(for: first.id) {
+            let target = PlaybackReducer.target(for: surface, in: state)
+            if target.policy == .full, let first = playlist.entries.first, let url = index.url(for: first.id) {
                 renderer.play(url, at: 0)
+                renderer.apply(target)
             } else {
                 renderer.apply(.paused)
             }
@@ -339,19 +342,9 @@ final class PlaylistController: @unchecked Sendable {
     /// asset was rejected. The registry claim prevents racing the XPC acquire task.
     private func attachRenderer(to key: SurfaceKey, progress: DisplayProgress?) {
         guard let progress, let url = index.url(for: progress.videoID),
-              !items(for: progress.displayKey).isEmpty, let surface = SurfaceRegistry.shared.surface(for: key),
-              SurfaceRegistry.shared.claimRendererCreate(for: key, root: surface.rootLayer) else { return }
-        let root = SendableBox(value: surface.rootLayer)
-        Task {
-            do {
-                let renderer = try await VideoRenderer.create(rootLayer: root.value, videoURL: url, position: progress.positionSeconds)
-                guard SurfaceRegistry.shared.finishRendererCreate(for: key, root: root.value, renderer: renderer, videoID: playlistChoiceID) else { renderer.stop(); return }
-                await PlaybackStore.shared.follow(renderer, surface: key)
-                await renderer.start()
-            } catch {
-                guard SurfaceRegistry.shared.finishRendererCreate(for: key, root: root.value) else { return }
-                self.mediaFailed(progress.videoID, message: error.localizedDescription)
-            }
+              !items(for: progress.displayKey).isEmpty, let surface = SurfaceRegistry.shared.surface(for: key) else { return }
+        Lifecycle.queue.async {
+            SurfaceRegistry.shared.startRenderer(for: key, root: surface.rootLayer, url: url, progress: progress)
         }
     }
 
