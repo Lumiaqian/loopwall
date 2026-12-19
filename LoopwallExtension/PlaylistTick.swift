@@ -68,6 +68,26 @@ nonisolated enum PlaylistTick {
         var crossedBoundary = false
     }
 
+    /// Account for the part of the last tick that was actually presented before
+    /// a suspension or handoff. A new clock must never include time spent asleep.
+    static func finishLeader(
+        progress: inout DisplayProgress, playable: PlayablePlaylist, rule: PlaylistSpec,
+        previous: Leader, state: inout LeaderState, url: URL?,
+    ) -> Bool {
+        defer { state.clock = nil; state.leaderID = nil }
+        guard state.leaderID == previous.id, previous.sample.ready, previous.sample.url == url,
+              let delta = state.clock?.delta(rendererID: previous.id, epoch: previous.sample.epoch, seconds: previous.sample.seconds)
+        else { return false }
+        return advance(&progress, by: delta, playable: playable, rule: rule)
+    }
+
+    private static func advance(_ progress: inout DisplayProgress, by delta: Double, playable: PlayablePlaylist, rule: PlaylistSpec) -> Bool {
+        let advanced = PlaylistTimeline.advance(&progress, seconds: delta, items: playable, rule: rule)
+        // A single video in end mode already loops gaplessly on the renderer.
+        // A duration deadline, even for one item, must still seek to the start.
+        return advanced && (rule.advanceMode == "duration" || playable.entries.count > 1)
+    }
+
     /// Follow the display's leader renderer: reject on failure, resync after a
     /// leader change, otherwise advance the timeline by the presentation clock delta.
     /// `progress` must already be reconciled against `playable`.
@@ -114,7 +134,7 @@ nonisolated enum PlaylistTick {
             var clock = state.clock ?? PresentationClock()
             let delta = clock.delta(rendererID: leader.id, epoch: sample.epoch, seconds: sample.seconds)
             state.clock = clock
-            outcome.crossedBoundary = PlaylistTimeline.advance(&progress, seconds: delta, items: playable, rule: rule)
+            outcome.crossedBoundary = advance(&progress, by: delta, playable: playable, rule: rule)
         }
         state.leaderID = leader.id
         return outcome
