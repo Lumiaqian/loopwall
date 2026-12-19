@@ -1,57 +1,48 @@
 import Foundation
 import IOSurface
 
-/// Construct a WallpaperRemoteContextXPC wrapping the given CAContext ID.
-/// The real class has a `box` ivar (or offset 8 fallback) containing a
-/// WallpaperExtensionRemoteContext with a single UInt32 remoteContextID.
-func createRemoteContextXPC(contextId: UInt32) -> AnyObject? {
-    guard let realClass = objc_getClass("WallpaperRemoteContextXPC") as? AnyClass,
-          let raw = class_createInstance(realClass, 0) else {
-        extensionLog("  ERROR: Could not create WallpaperRemoteContextXPC")
+/// These WallpaperExtensionKit boxes each contain one inline payload. Check the
+/// named field before allocating: never write into an assumed offset on a new OS.
+private func makeWallpaperBox(
+    _ name: String,
+    field: String,
+    size: Int,
+    alignment: Int,
+    initialize: (UnsafeMutableRawPointer) -> Void,
+) -> AnyObject? {
+    guard let cls = objc_getClass(name) as? AnyClass,
+          let ivar = class_getInstanceVariable(cls, field) else {
+        extensionLog("[XPC] Missing \(name).\(field)")
         return nil
     }
-
-    let obj = raw as AnyObject
-    let ptr = Unmanaged.passUnretained(obj).toOpaque()
-    let ivarOffset: Int = if let ivar = class_getInstanceVariable(realClass, "box") {
-        ivar_getOffset(ivar)
-    } else {
-        8
-    }
-    // Bounds-check before the raw write: if the runtime layout shrank or the
-    // offset assumption is stale, writing past the instance would corrupt the
-    // heap. Fail closed instead.
-    guard ivarOffset >= 0,
-          ivarOffset + MemoryLayout<UInt32>.size <= class_getInstanceSize(realClass) else {
-        extensionLog("  ERROR: WallpaperRemoteContextXPC layout unexpected (offset \(ivarOffset), size \(class_getInstanceSize(realClass)))")
+    let offset = ivar_getOffset(ivar)
+    guard offset >= MemoryLayout<UnsafeRawPointer>.size, offset.isMultiple(of: alignment),
+          offset <= class_getInstanceSize(cls) - size,
+          let instance = class_createInstance(cls, 0) else {
+        extensionLog("[XPC] Cannot initialize \(name).\(field) at \(offset)")
         return nil
     }
-    ptr.advanced(by: ivarOffset).storeBytes(of: contextId, as: UInt32.self)
-    traceLog("  Created WallpaperRemoteContextXPC (contextId: \(contextId), offset: \(ivarOffset))")
-    return obj
+    let object = instance as AnyObject
+    initialize(Unmanaged.passUnretained(object).toOpaque().advanced(by: offset))
+    return object
 }
 
-/// Construct a WallpaperSnapshotXPC wrapping the given IOSurface.
-/// The real class has a single `rawValue` ivar at offset 8 containing
-/// a WallpaperSnapshot struct (8 bytes = IOSurface refcounted pointer).
+func createRemoteContextXPC(contextId: UInt32) -> AnyObject? {
+    guard contextId != 0 else { return nil }
+    return makeWallpaperBox(
+        "WallpaperRemoteContextXPC", field: "box",
+        size: MemoryLayout<UInt32>.size, alignment: MemoryLayout<UInt32>.alignment,
+    ) {
+        $0.storeBytes(of: contextId, as: UInt32.self)
+    }
+}
+
 func createSnapshotXPC(surface: IOSurface) -> AnyObject? {
-    guard let snapshotXPCClass = objc_getClass("WallpaperSnapshotXPC") as? AnyClass,
-          let instance = class_createInstance(snapshotXPCClass, 0) else {
-        extensionLog("  [Snapshot] Failed to create WallpaperSnapshotXPC")
-        return nil
+    makeWallpaperBox(
+        "WallpaperSnapshotXPC", field: "rawValue",
+        size: MemoryLayout<UnsafeRawPointer>.size, alignment: MemoryLayout<UnsafeRawPointer>.alignment,
+    ) {
+        // The box owns this reference and releases it when the snapshot dies.
+        $0.storeBytes(of: Unmanaged.passRetained(surface).toOpaque(), as: UnsafeMutableRawPointer.self)
     }
-
-    // Offset 8 is the assumed `rawValue` ivar location. Verify the instance is
-    // large enough to hold a pointer there before writing — a changed layout
-    // must not turn into heap corruption.
-    let snapshotOffset = 8
-    guard snapshotOffset + MemoryLayout<UnsafeRawPointer>.size <= class_getInstanceSize(snapshotXPCClass) else {
-        extensionLog("  [Snapshot] WallpaperSnapshotXPC layout unexpected (size \(class_getInstanceSize(snapshotXPCClass)))")
-        return nil
-    }
-
-    let surfaceRef = Unmanaged.passRetained(surface).toOpaque()
-    let instancePtr = Unmanaged.passUnretained(instance as AnyObject).toOpaque()
-    instancePtr.advanced(by: snapshotOffset).storeBytes(of: surfaceRef, as: UnsafeRawPointer.self)
-    return instance as AnyObject
 }

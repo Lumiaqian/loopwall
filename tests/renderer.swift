@@ -7,6 +7,20 @@ func traceLog(_: @autoclosure () -> String) {}
 
 @main
 struct RendererTest {
+    @MainActor
+    private static func testWallpaperBoxes(_ url: URL) async {
+        let framework = "/System/Library/PrivateFrameworks/WallpaperExtensionKit.framework/WallpaperExtensionKit"
+        precondition(dlopen(framework, RTLD_LAZY) != nil)
+        precondition(createRemoteContextXPC(contextId: 0) == nil)
+        guard let context = CAContext.remoteContext() as? CAContext else { fatalError("Cannot create an unhosted context") }
+        context.layer = CALayer()
+        precondition(createRemoteContextXPC(contextId: context.contextId) != nil)
+        invalidateRemoteContext(context)
+        let snapshot = await createSnapshotViaRuntime(videoURL: url, displayPixels: CGSize(width: 640, height: 360))
+        precondition(snapshot != nil)
+        print("PASS: unhosted context and IOSurface snapshot on this OS")
+    }
+
     private static func testSurfaceRetirement(_ url: URL) async {
         let registry = SurfaceRegistry.shared
         let key = SurfaceKey(displayID: 7, surfaceUUID: UUID())
@@ -51,6 +65,7 @@ struct RendererTest {
         let first = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
         let second = URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL
         precondition(first != second)
+        await testWallpaperBoxes(first)
         await testSurfaceRetirement(first)
         precondition(WallpaperXPCHandler.fallbackSurfaceUUID(forDisplay: 7, isPreview: true) != WallpaperXPCHandler.fallbackSurfaceUUID(forDisplay: 7, isPreview: false))
         let root = CALayer()

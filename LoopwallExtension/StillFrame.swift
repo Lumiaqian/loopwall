@@ -19,13 +19,11 @@ func makeStillSampleBuffer(from image: CGImage) -> CMSampleBuffer? {
     guard CVPixelBufferCreate(
         kCFAllocatorDefault, width, height, kCVPixelFormatType_32BGRA,
         pixelBufferAttributes as CFDictionary, &pixelBufferOut,
-    ) == kCVReturnSuccess, let pixelBuffer = pixelBufferOut else { return nil }
-
-    CVPixelBufferLockBaseAddress(pixelBuffer, [])
+    ) == kCVReturnSuccess, let pixelBuffer = pixelBufferOut, CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else { return nil }
     defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, []) }
 
-    guard let context = CGContext(
-        data: CVPixelBufferGetBaseAddress(pixelBuffer),
+    guard let address = CVPixelBufferGetBaseAddress(pixelBuffer), let context = CGContext(
+        data: address,
         width: width, height: height, bitsPerComponent: 8,
         bytesPerRow: CVPixelBufferGetBytesPerRow(pixelBuffer),
         space: CGColorSpaceCreateDeviceRGB(),

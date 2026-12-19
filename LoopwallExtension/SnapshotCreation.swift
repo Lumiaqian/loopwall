@@ -63,7 +63,7 @@ private func renderSnapshotToIOSurface(image: CGImage) -> AnyObject? {
         return nil
     }
 
-    surface.lock(options: [], seed: nil)
+    guard surface.lock(options: [], seed: nil) == KERN_SUCCESS else { return nil }
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     if let ctx = CGContext(
         data: surface.baseAddress,
@@ -80,7 +80,7 @@ private func renderSnapshotToIOSurface(image: CGImage) -> AnyObject? {
         surface.unlock(options: [], seed: nil)
         return nil
     }
-    surface.unlock(options: [], seed: nil)
+    guard surface.unlock(options: [], seed: nil) == KERN_SUCCESS else { return nil }
 
     return createSnapshotXPC(surface: surface)
 }
