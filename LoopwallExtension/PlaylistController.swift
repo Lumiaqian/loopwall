@@ -73,21 +73,21 @@ final class PlaylistController: @unchecked Sendable {
         }
     }
     func reload() {
-        queue.async { [self] in reloadOnQueue(); tick(); save() }
+        queue.async { [self] in reloadOnQueue(); tick() }
     }
     /// A display was added, removed or reconfigured: re-read the display list on the next tick.
     func displaysChanged() {
         queue.async { [self] in displaysDirty = true }
     }
     func lifecycleChanged() {
-        queue.async { [self] in tick(); save() }
+        queue.async { [self] in tick() }
     }
     func checkpoint() {
-        queue.sync { tick(); save() }
+        queue.sync { tick(checkpoint: true) }
     }
     func mediaFailed(_ id: String?, message: String) {
         guard let id else { return }
-        queue.async { [self] in refreshIndex(); reject(id, message: message); tick(); save() }
+        queue.async { [self] in refreshIndex(); reject(id, message: message); tick() }
     }
     private func reject(_ id: String, message: String? = nil) {
         guard rejected.insert(id).inserted else { return }
@@ -159,7 +159,7 @@ final class PlaylistController: @unchecked Sendable {
         )
     }
 
-    private func tick() {
+    private func tick(checkpoint: Bool = false) {
         if index.isStale(now: Date()) {
             refreshIndex()
         }
@@ -171,30 +171,30 @@ final class PlaylistController: @unchecked Sendable {
             PowerMonitor.refresh() // posts only when the conditions changed
         }
         let state = PlaybackStore.snapshot
-        let previewPlaylist = playlist
         var tally = TickTally()
         let grouped = Dictionary(grouping: state.surfaces.filter { $0.value.role == .desktop }, by: { displayKeys[$0.key.displayID] ?? "" })
         for (key, surfaces) in grouped where !key.isEmpty {
             tickDisplay(key: key, surfaces: surfaces, state: state, tally: &tally)
         }
-        refreshPreviews(playlist: previewPlaylist, open: &tally.open)
+        refreshPreviews(state: state, open: &tally.open)
         applied = applied.filter { tally.seenRenderers.contains($0.key) }
         activeKeys = tally.active; lastOpenIDs = tally.open
         powerSavingActive = state.pausedForPower
-        adaptTickRate(presenting: !tally.active.isEmpty, displaysAsleep: state.displaysAsleep)
+        adaptTickRate(fast: tally.fast)
         awake.update(
             enabled: config.playlist.keepAwakeWhenLockedOnAC,
             locked: state.screenLocked,
             active: tally.playing,
             asleep: state.displaysAsleep,
         )
-        if PlaylistCadence.shouldWriteRuntime(current: runtimeStructure(), written: lastWritten, lastWrite: lastSave, now: Date()) {
+        if checkpoint || PlaylistCadence.shouldWriteRuntime(current: runtimeStructure(), written: lastWritten, lastWrite: lastSave, now: Date()) {
             save()
         }
     }
 
     /// What one tick learns across displays and surfaces.
     private struct TickTally {
+        var fast = false
         var playing = false
         var active = Set<String>()
         var open = Set<String>()
@@ -235,6 +235,15 @@ final class PlaylistController: @unchecked Sendable {
             tally.playing = tally.playing || !playable.isEmpty
         }
         var leaderState = leaderStates[key] ?? PlaylistTick.LeaderState()
+        var handoffBoundary = false
+        if let previousID = leaderState.leaderID, previousID != leader?.debugID,
+           let previous = surfaces.lazy.compactMap({ registry.surface(for: $0.key)?.renderer }).first(where: { $0.debugID == previousID }) {
+            handoffBoundary = PlaylistTick.finishLeader(
+                progress: &progress, playable: playable, rule: config.playlist,
+                previous: PlaylistTick.Leader(id: previousID, sample: previous.clockSample().rendererSample),
+                state: &leaderState, url: index.url(for: progress.videoID),
+            )
+        }
         let outcome = PlaylistTick.leaderStep(
             progress: &progress,
             playable: playable,
@@ -252,7 +261,13 @@ final class PlaylistController: @unchecked Sendable {
         if let leader, let play = outcome.resync ?? outcome.retry {
             leader.play(play.url, at: play.position, force: play.force)
         }
-        return outcome.crossedBoundary
+        if !visible.isEmpty, PlaylistCadence.needsFastTick(
+            progress: progress, items: playable, rule: config.playlist,
+            tracking: leaderState.clock != nil && !handoffBoundary && !outcome.crossedBoundary,
+        ) {
+            tally.fast = true
+        }
+        return handoffBoundary || outcome.crossedBoundary
     }
 
     /// Apply the display's current item and playback target to one surface.
@@ -265,8 +280,11 @@ final class PlaylistController: @unchecked Sendable {
         tally: inout TickTally,
     ) {
         let (surfaceKey, surface) = entry
+        let target = CGDisplayIsActive(surfaceKey.displayID) == 0 ? .paused : PlaybackReducer.target(for: surface, in: state)
         guard let renderer = SurfaceRegistry.shared.surface(for: surfaceKey)?.renderer else {
-            attachRenderer(to: surfaceKey, progress: sessions[key])
+            if target.policy == .full {
+                attachRenderer(to: surfaceKey, progress: sessions[key])
+            }
             return
         }
         tally.seenRenderers.insert(renderer.debugID)
@@ -275,11 +293,10 @@ final class PlaylistController: @unchecked Sendable {
         for url in sample.openURLs {
             tally.open.insert(url.deletingLastPathComponent().lastPathComponent)
         }
-        if playable.isEmpty {
+        if playable.isEmpty || target.policy == .paused {
             renderer.apply(.paused)
             return
         }
-        PlaylistTimeline.reconcile(&sessions[key]!, oldOrder: config.playlist.videoIDs, items: playable, resetElapsed: false)
         guard let current = sessions[key], let url = index.url(for: current.videoID) else { return }
         let decision = PlaylistTick.surfaceStep(
             current: current,
@@ -294,28 +311,29 @@ final class PlaylistController: @unchecked Sendable {
         if decision.markApplied {
             applied[renderer.debugID] = current.videoID
         }
-        let target = CGDisplayIsActive(surfaceKey.displayID) == 0 ? .paused : PlaybackReducer.target(for: surface, in: state)
         renderer.apply(target)
     }
 
     /// Previews follow the playlist's first item.
-    private func refreshPreviews(playlist: PlayablePlaylist, open: inout Set<String>) {
-        for surfaceKey in SurfaceRegistry.shared.surfaceKeys {
-            guard let surface = SurfaceRegistry.shared.surface(for: surfaceKey), surface.isPreview, let renderer = surface.renderer else { continue }
+    private func refreshPreviews(state: PlaybackState, open: inout Set<String>) {
+        for (surfaceKey, surface) in state.surfaces where surface.role == .preview {
+            guard let renderer = SurfaceRegistry.shared.surface(for: surfaceKey)?.renderer else { continue }
             for url in renderer.clockSample().openURLs {
                 open.insert(url.deletingLastPathComponent().lastPathComponent)
             }
             // Keep previews current after edits, without creating any persistent session.
-            if let first = playlist.entries.first, let url = index.url(for: first.id) {
+            let target = PlaybackReducer.target(for: surface, in: state)
+            if target.policy == .full, let first = playlist.entries.first, let url = index.url(for: first.id) {
                 renderer.play(url, at: 0)
+                renderer.apply(target)
             } else {
                 renderer.apply(.paused)
             }
         }
     }
     /// Reschedule the timer only when the rate actually changes.
-    private func adaptTickRate(presenting: Bool, displaysAsleep: Bool) {
-        let wanted = PlaylistCadence.tickMilliseconds(presenting: presenting, displaysAsleep: displaysAsleep)
+    private func adaptTickRate(fast: Bool) {
+        let wanted = fast ? PlaylistCadence.presentingTickMilliseconds : PlaylistCadence.idleTickMilliseconds
         guard wanted != tickMilliseconds else { return }
         tickMilliseconds = wanted
         timer?.schedule(deadline: .now() + .milliseconds(wanted), repeating: .milliseconds(wanted))
@@ -324,19 +342,9 @@ final class PlaylistController: @unchecked Sendable {
     /// asset was rejected. The registry claim prevents racing the XPC acquire task.
     private func attachRenderer(to key: SurfaceKey, progress: DisplayProgress?) {
         guard let progress, let url = index.url(for: progress.videoID),
-              !items(for: progress.displayKey).isEmpty, let surface = SurfaceRegistry.shared.surface(for: key),
-              SurfaceRegistry.shared.claimRendererCreate(for: key, root: surface.rootLayer) else { return }
-        let root = SendableBox(value: surface.rootLayer)
-        Task {
-            do {
-                let renderer = try await VideoRenderer.create(rootLayer: root.value, videoURL: url, position: progress.positionSeconds)
-                guard SurfaceRegistry.shared.finishRendererCreate(for: key, root: root.value, renderer: renderer, videoID: playlistChoiceID) else { renderer.stop(); return }
-                await PlaybackStore.shared.follow(renderer, surface: key)
-                await renderer.start()
-            } catch {
-                guard SurfaceRegistry.shared.finishRendererCreate(for: key, root: root.value) else { return }
-                self.mediaFailed(progress.videoID, message: error.localizedDescription)
-            }
+              !items(for: progress.displayKey).isEmpty, let surface = SurfaceRegistry.shared.surface(for: key) else { return }
+        Lifecycle.queue.async {
+            SurfaceRegistry.shared.startRenderer(for: key, root: surface.rootLayer, url: url, progress: progress)
         }
     }
 

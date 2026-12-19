@@ -109,6 +109,20 @@ powerState = PlaybackReducer.reduce(powerState, .powerSavingSettingChanged(false
 require(PlaybackReducer.targets(powerState).values.allSatisfy { $0.policy == .full }, "turning the setting off resumes")
 print("PASS: optional power saving")
 
+let sharedID = UUID()
+let desktop = SurfaceKey(displayID: 1, surfaceUUID: sharedID)
+let preview = SurfaceKey(displayID: 1, surfaceUUID: sharedID, isPreview: true)
+var roles = PlaybackReducer.reduce(PlaybackState(), .surfaceAcquired(desktop, displayID: 1, role: .desktop, choice: playlistChoiceID))
+roles = PlaybackReducer.reduce(roles, .surfaceAcquired(preview, displayID: 1, role: .preview, choice: playlistChoiceID))
+roles = PlaybackReducer.reduce(roles, .surfaceInvalidated(desktop))
+roles = PlaybackReducer.reduce(roles, .agentUpdate(preview, mode: .idle, activity: .active))
+require(PlaybackReducer.targets(roles)[desktop] == .paused && PlaybackReducer.targets(roles)[preview]?.policy == .full, "preview cannot reactivate an invalidated desktop")
+require(GeometryVerdict.usable(size: CGSize(width: 1_728, height: 1_117), scale: 2), "Retina geometry accepted")
+for invalid in [CGFloat.zero, -1, .nan, .infinity, .greatestFiniteMagnitude] {
+    require(!GeometryVerdict.usable(size: CGSize(width: invalid, height: 1_080), scale: 2), "reject invalid point dimensions")
+    require(!GeometryVerdict.usable(size: CGSize(width: 1_920, height: 1_080), scale: invalid), "reject invalid or overflowing scale")
+}
+
 let fixtureDirectory = URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent()
 let goRuntime = try JSONDecoder().decode(RuntimeState.self, from: Data(contentsOf: fixtureDirectory.appendingPathComponent("go-runtime.json")))
 require(goRuntime.displays[0].displayKey == "display-A" && goRuntime.displays[0].positionSeconds == 61.5, "Go runtime is read in seconds")
@@ -304,6 +318,19 @@ require(mediaIndex.refresh(now: indexStart.addingTimeInterval(20), urlFor: statU
 require(!mediaIndex.refresh(now: indexStart.addingTimeInterval(30), urlFor: statURL), "an unchanged refresh reports no change")
 print("PASS: media index")
 
+var snapshotConfig = config
+snapshotConfig.playlist.videoIDs = [items[2].id, items[0].id, items[1].id]
+let librarySnapshot = LibrarySnapshot(snapshotConfig)
+let availableURL = URL(fileURLWithPath: "/v/available.mp4")
+var checkedIDs: [String] = []
+let firstAvailable = librarySnapshot.firstAvailableURL { entry in
+    checkedIDs.append(entry.id)
+    return entry == items[0] ? availableURL : nil
+}
+require(firstAvailable == availableURL && checkedIDs == [items[2].id, items[0].id], "snapshot skips missing files and stops at the first available item in playlist order")
+require(librarySnapshot.firstAvailableURL { _ in nil } == nil, "no snapshot when every file is unavailable")
+require(LibrarySnapshot().firstAvailableURL { _ in fatalError() } == nil, "empty library needs no file checks")
+
 /// Display list refresh: by event, with a slow safety net.
 let refreshedAt = Date(timeIntervalSince1970: 5_000)
 require(!PlaylistCadence.displayRefreshDue(dirty: false, lastRefresh: refreshedAt, now: refreshedAt.addingTimeInterval(0.1)), "a clean display list is not re-read every tick")
@@ -312,11 +339,37 @@ require(PlaylistCadence.displayRefreshDue(dirty: true, lastRefresh: refreshedAt,
 require(PlaylistCadence.displayRefreshDue(dirty: false, lastRefresh: refreshedAt, now: refreshedAt.addingTimeInterval(5)), "the safety interval refreshes a clean list")
 print("PASS: display refresh cadence")
 
-// Adaptive tick: 10 Hz only while a desktop surface is presented on awake displays.
-require(PlaylistCadence.tickMilliseconds(presenting: true, displaysAsleep: false) == 100, "a presented surface ticks at 10 Hz")
-require(PlaylistCadence.tickMilliseconds(presenting: false, displaysAsleep: false) == 1_000, "nothing presented ticks at 1 Hz")
-require(PlaylistCadence.tickMilliseconds(presenting: true, displaysAsleep: true) == 1_000, "asleep displays tick at 1 Hz")
-require(PlaylistCadence.tickMilliseconds(presenting: false, displaysAsleep: true) == 1_000, "nothing presented and asleep ticks at 1 Hz")
+// An end-mode loop on a pinned display should not reset the decoder.
+var loopProgress = DisplayProgress(displayKey: "loop", videoID: tickA.id, positionSeconds: 9.5)
+var loopState = PlaylistTick.LeaderState()
+_ = leaderTick(&loopProgress, tickSample(tickA, seconds: 9.5), playable: [tickA], state: &loopState)
+let loopStep = leaderTick(&loopProgress, tickSample(tickA, seconds: 10.3), playable: [tickA], state: &loopState)
+require(!loopStep.crossedBoundary && close(loopProgress.positionSeconds, 0.3), "single clip wraps on its native clock without a seek")
+let singleClip = PlayablePlaylist([tickA])
+let clips = PlayablePlaylist([tickA, tickB])
+require(!PlaylistCadence.needsFastTick(progress: loopProgress, items: clips, rule: tickRule, tracking: true), "stable playback can coast")
+require(PlaylistCadence.needsFastTick(progress: loopProgress, items: clips, rule: tickRule, tracking: false), "establish the new clock promptly")
+loopProgress.positionSeconds = 9.1
+require(PlaylistCadence.needsFastTick(progress: loopProgress, items: clips, rule: tickRule, tracking: true), "approaching video end needs fine timing")
+require(!PlaylistCadence.needsFastTick(progress: loopProgress, items: singleClip, rule: tickRule, tracking: true), "gapless loop needs no controller handoff")
+let dwell = PlaylistSpec(videoIDs: [tickA.id], advanceMode: "duration", intervalSeconds: 3)
+loopProgress.itemElapsedSeconds = 2.9
+require(PlaylistCadence.needsFastTick(progress: loopProgress, items: singleClip, rule: dwell, tracking: true), "dwell time takes precedence over media length")
+let dwellStep = PlaylistTick.leaderStep(
+    progress: &loopProgress, playable: singleClip, rule: dwell,
+    leader: PlaylistTick.Leader(id: 1, sample: tickSample(tickA, seconds: 10.5)), state: &loopState, urlFor: tickURL,
+)
+require(dwellStep.crossedBoundary && close(loopProgress.positionSeconds, 0.1), "a timed repeat still forces a seek")
+var sleepProgress = DisplayProgress(displayKey: "d", videoID: tickA.id)
+var sleepState = PlaylistTick.LeaderState()
+_ = leaderTick(&sleepProgress, tickSample(tickA, seconds: 0), state: &sleepState)
+let handoff = PlaylistTick.finishLeader(
+    progress: &sleepProgress, playable: clips, rule: tickRule,
+    previous: PlaylistTick.Leader(id: 1, sample: tickSample(tickA, seconds: 0.8)), state: &sleepState, url: tickURL(tickA.id),
+)
+require(!handoff && close(sleepProgress.positionSeconds, 0.8) && sleepState.clock == nil, "capture the final partial tick before suspension")
+let resumed = leaderTick(&sleepProgress, tickSample(tickA, seconds: 0.8), state: &sleepState)
+require(resumed.resync == nil && close(sleepProgress.positionSeconds, 0.8), "wake does not seek back to the previous timer tick")
 print("PASS: adaptive tick rate")
 
 /// runtime.json writes: structural changes at once, positions on a 10 s heartbeat.

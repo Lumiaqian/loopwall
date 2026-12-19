@@ -15,6 +15,7 @@ nonisolated struct DisplayGeometry: Equatable {
         else { return nil }
         size = bounds.size
         scale = CGFloat(mode.pixelWidth) / CGFloat(mode.width)
+        guard GeometryVerdict.usable(size: size, scale: scale) else { return nil }
     }
 }
 
@@ -25,9 +26,12 @@ func layOutSurface(_ surface: HostedSurface, destSize: CGSize, scaleFactor: CGFl
     CATransaction.setDisableActions(true)
     surface.rootLayer.frame = CGRect(origin: .zero, size: destSize)
     surface.rootLayer.contentsScale = scaleFactor
+    for layer in surface.rootLayer.sublayers ?? [] {
+        layer.frame = surface.rootLayer.bounds
+        layer.contentsScale = scaleFactor
+    }
     CATransaction.commit()
     CATransaction.flush()
-    surface.renderer?.resize(to: destSize, scale: scaleFactor)
 }
 
 /// Re-frame a live desktop surface whose layout disagrees with its display about points
@@ -39,7 +43,8 @@ func layOutSurface(_ surface: HostedSurface, destSize: CGSize, scaleFactor: CGFl
 @discardableResult
 func reconcileSurfaceGeometry(for key: SurfaceKey, because reason: String) -> Bool {
     let registry = SurfaceRegistry.shared
-    guard let surface = registry.surface(for: key), !surface.isPreview,
+    guard registry.key(forWallpaperID: key.surfaceUUID) == key,
+          let surface = registry.surface(for: key), !surface.isPreview,
           let displayID = surface.displayID,
           let display = DisplayGeometry(displayID: displayID)
     else { return false }

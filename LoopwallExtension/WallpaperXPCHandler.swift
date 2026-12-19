@@ -37,7 +37,9 @@ private func scheduleTeardown(for key: SurfaceKey) {
     let item = DispatchWorkItem {
         Lifecycle.teardownTimers[key] = nil
         let torn = SurfaceRegistry.shared.tearDown(key)
-        PlaybackStore.post(.surfaceRemoved(key))
+        if torn {
+            PlaybackStore.post(.surfaceRemoved(key))
+        }
         extensionLog("  [teardown] grace fired for \(key) → \(torn ? "stopped renderer + invalidated CAContext" : "nothing to tear down")")
     }
     Lifecycle.teardownTimers[key] = item
@@ -107,13 +109,9 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
     /// invalidation can be attributed to a specific connection.
     var connectionPID: Int32 = -1
 
-    // Whether this connection's most recent acquire was a Settings *preview*
-    // (`isPreview: true`). A preview connection reports its own presentation state
-    // (which idles/toggles as the picker is interacted with), and since every
-    // connection shares the one desktop renderer, letting a preview's `update()`
-    // apply pause policy would freeze the visible desktop wallpaper. Preview
-    // connections therefore don't drive playback; only the live desktop connection
-    // (`isPreview: false`) does.
+    /// Only a connection with one unambiguous anonymous destination can
+    /// address that fallback surface without a WallpaperID.
+    private let connectionID = UUID()
 
     /// Whether any exported method has been invoked on this connection. Read by the
     /// invalidationHandler: a connection that is accepted and invalidated without ever
@@ -136,8 +134,8 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
     /// Stable per-display surface UUID for the rare acquire that carries no WallpaperID — so
     /// such acquires still collapse to one context per display (old behavior) instead of
     /// minting a fresh context each time. Encodes the displayID into a fixed UUID layout.
-    static func fallbackSurfaceUUID(forDisplay displayID: UInt32) -> UUID {
-        UUID(uuidString: String(format: "00000000-0000-0000-0000-%012x", displayID))
+    static func fallbackSurfaceUUID(forDisplay displayID: UInt32, isPreview: Bool) -> UUID {
+        UUID(uuidString: String(format: "00000000-0000-0000-%04x-%012x", isPreview ? 1 : 0, displayID))
             ?? UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     }
 
@@ -152,49 +150,71 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
     private func acquireBody(id: Any?, request: Any?, reply: @escaping @Sendable (Any?, (any Error)?) -> Void) {
         traceLog("=== ACQUIRE ===")
 
-        let destination = AcquisitionDestination(request)
-        let destSize = destination.size
-        let scaleFactor = destination.scale
+        var destination = AcquisitionDestination(request)
         let displayID = destination.displayID
         let isPreview = destination.isPreview
-        let choiceConfiguration = playlistChoiceID
+        guard GeometryVerdict.usable(size: destination.size, scale: destination.scale) else {
+            reply(nil, WallpaperText.surfaceError(code: 4))
+            return
+        }
         if let cache = destination.cacheDirectory {
             SurfaceRegistry.shared.cacheDirectoryURL = cache
         }
 
+        // Resolve login-time scale mismatches before publishing any geometry.
+        if !isPreview, let displayID, let display = DisplayGeometry(displayID: displayID),
+           case let .reframe(size, scale) = GeometryVerdict.decide(
+               laidOutSize: destination.size, laidOutScale: destination.scale, displaySize: display.size, displayScale: display.scale,
+           ) {
+            destination.size = size
+            destination.scale = scale
+        }
         let selection = PlaylistController.shared.selection(displayID: displayID ?? 0, preview: isPreview)
-        let renderChoice = selection?.videoID
-        let position = selection?.positionSeconds ?? 0
-
-        // Each WallpaperID (a Space, the lock-screen surface, or a Settings preview) is its
-        // own hosted surface with its own CAContext; see `SurfaceKey`. An id without a UUID
-        // falls back to a per-display constant.
         let displayID0 = displayID ?? 0
-        let surfaceUUID = extractWallpaperUUID(fromID: id) ?? Self.fallbackSurfaceUUID(forDisplay: displayID0)
-        let key = SurfaceKey(displayID: displayID0, surfaceUUID: surfaceUUID)
+        let uuid = extractWallpaperUUID(fromID: id)
+        let surfaceUUID = uuid ?? Self.fallbackSurfaceUUID(forDisplay: displayID0, isPreview: isPreview)
+        let key = SurfaceKey(displayID: displayID0, surfaceUUID: surfaceUUID, isPreview: isPreview)
         let registry = SurfaceRegistry.shared
-        registry.register(wallpaperID: surfaceUUID, as: key)
-        PlaybackStore.post(.surfaceAcquired(key, displayID: displayID, role: isPreview ? .preview : .desktop, choice: choiceConfiguration))
-        // A re-acquire of this surface (display woke / preview refresh / switch) cancels
-        // its pending teardown, so a brief invalidate→re-acquire flicker doesn't drop it.
-        cancelTeardown(for: key)
-        let videoURL = renderChoice.flatMap { VideoLibrary.shared.videoURL(for: $0) }
-        let cachedStill = loadCachedSnapshotImage(forChoice: renderChoice)
-
-        // ---- REUSE: this surface's context already exists ----
         if let existing = registry.surface(for: key) {
-            reuseSurface(existing, key: key, destination: destination, selection: selection, reply: reply)
+            guard let replyObj = createRemoteContextXPC(contextId: existing.contextId) else {
+                reply(nil, WallpaperText.surfaceError(code: 3))
+                return
+            }
+            activate(key, destination: destination, anonymous: uuid == nil)
+            if let resized = registry.updateGeometryIfChanged(destSize: destination.size, scaleFactor: destination.scale, for: key) {
+                layOutSurface(resized, destSize: destination.size, scaleFactor: destination.scale)
+            }
+            reply(replyObj, nil)
+            guard existing.renderer == nil, let selection,
+                  let url = VideoLibrary.shared.videoURL(for: selection.videoID) else { return }
+            registry.startRenderer(
+                for: key, root: existing.rootLayer, url: url, progress: selection,
+                still: loadCachedSnapshotImage(forChoice: selection.videoID),
+            )
+            cacheSnapshot(url, videoID: selection.videoID, destination: destination)
             return
         }
 
-        // ---- CREATE: first acquire for this surface ----
-        guard let (caContext, rootLayer) = makeRootContext(displayID: displayID, destSize: destSize, scaleFactor: scaleFactor, cachedStill: cachedStill, reply: reply) else {
+        createSurface(key, destination: destination, selection: selection, anonymous: uuid == nil, reply: reply)
+    }
+
+    private func createSurface(
+        _ key: SurfaceKey,
+        destination: AcquisitionDestination,
+        selection: DisplayProgress?,
+        anonymous: Bool,
+        reply: @escaping @Sendable (Any?, (any Error)?) -> Void,
+    ) {
+        let registry = SurfaceRegistry.shared
+        let renderChoice = selection?.videoID
+        let videoURL = renderChoice.flatMap { VideoLibrary.shared.videoURL(for: $0) }
+        let cachedStill = renderChoice.flatMap { loadCachedSnapshotImage(forChoice: $0) }
+        guard let (caContext, rootLayer) = makeRootContext(destination: destination, cachedStill: cachedStill, reply: reply) else {
             return
         }
         let contextId = caContext.contextId
-        let layerFrame = CGRect(origin: .zero, size: destSize)
-
         guard let replyObj = createRemoteContextXPC(contextId: contextId) else {
+            invalidateRemoteContext(caContext)
             reply(nil, WallpaperText.surfaceError(code: 3))
             return
         }
@@ -202,61 +222,61 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         // Install the surface now (renderer added async) so a concurrent acquire for the
         // same surface reuses this context instead of creating another.
         registry.install(
-            HostedSurface(caContext: caContext, contextId: contextId, rootLayer: rootLayer, renderer: nil, displayID: displayID, videoID: choiceConfiguration, isPreview: isPreview, destSize: destSize, scaleFactor: scaleFactor),
+            HostedSurface(
+                caContext: caContext, contextId: contextId, rootLayer: rootLayer, renderer: nil,
+                displayID: destination.displayID, isPreview: destination.isPreview, destSize: destination.size, scaleFactor: destination.scale,
+            ),
             for: key,
         )
-        extensionLog("  Created context \(contextId) for \(key) at \(destSize) @\(scaleFactor)x")
-        reconcileSurfaceGeometry(for: key, because: "acquire")
+        activate(key, destination: destination, anonymous: anonymous)
 
-        // The XPC reply is deferred until the new context displays video. WallpaperAgent
-        // hosts a context only after it receives the reply and keeps compositing the old
-        // wallpaper's context until then; replying early made it swap to a context that
-        // wasn't rendering yet (a blink / still-flash / zoom on every switch). Every
-        // branch below replies exactly once, so the acquire can never hang.
-
-        guard let videoURL else {
-            // No video file: solid gradient fallback. Static, so it's ready at once.
-            addGradientFallback(to: rootLayer, frame: layerFrame, scaleFactor: scaleFactor)
+        guard let videoURL, let selection else {
+            addGradientFallback(to: rootLayer, frame: rootLayer.bounds, scaleFactor: rootLayer.contentsScale)
             reply(replyObj, nil)
-            extensionLog("  No video file found — solid color fallback")
             return
         }
 
-        // Cold start = no Loopwall surface in the same role (preview vs. live desktop) on
-        // this display that the agent could keep compositing during the swap. On a switch
-        // the outgoing context is ours and stays hosted (teardown grace) until we reply.
-        // On a cold start the agent shows whatever our context holds the instant it hosts
-        // it, and `rootLayer.contents` is black cross-process (only IOSurface-backed
-        // AVSampleBufferDisplayLayer content composites remotely — see
-        // Research/wallpaper-extension-issue13-and-rendering-findings.md). So a cold start
-        // replies as soon as `VideoRenderer.create()` has seeded the IOSurface still, and a
-        // switch waits for the first video frame.
-        //
-        // Filtering by role fixes the WallpaperAgent-restart ordering: a preview-first,
-        // desktop-second boot must not make the desktop acquire look like a switch, since
-        // the desktop CALayerHost has never hosted anything of ours.
-        let coldStart = !registry.hasLiveRenderer(onDisplay: displayID0, isPreview: isPreview)
+        // On a cold start a seeded IOSurface is enough. During a switch the agent
+        // can hold the old surface until the new renderer delivers its first frame.
+        let coldStart = !registry.hasLiveRenderer(onDisplay: key.displayID, isPreview: key.isPreview)
+        let boxedReply = SendableBox(value: replyObj)
+        registry.startRenderer(
+            for: key, root: rootLayer, url: videoURL, progress: selection, still: cachedStill, coldStart: coldStart,
+        ) { live in
+            if live {
+                reply(boxedReply.value, nil)
+            } else {
+                reply(nil, WallpaperText.surfaceError(code: 4))
+            }
+        }
+        cacheSnapshot(videoURL, videoID: selection.videoID, destination: destination)
+    }
 
-        let creation = RendererCreation(
-            key: key, rootLayer: rootLayer, replyObj: replyObj, videoURL: videoURL, cachedStill: cachedStill,
-            position: position, choiceConfiguration: choiceConfiguration, renderChoice: renderChoice, coldStart: coldStart,
-        )
-        startRenderer(creation, reply: reply)
-        let w = Int(destSize.width * scaleFactor), h = Int(destSize.height * scaleFactor)
-        Task { await writeBMPSnapshot(videoURL: videoURL, videoID: renderChoice, displayPixelWidth: w, displayPixelHeight: h) }
+    /// Only a successfully constructed reply may cancel teardown or move a UUID.
+    private func activate(_ key: SurfaceKey, destination: AcquisitionDestination, anonymous: Bool) {
+        if let previous = SurfaceRegistry.shared.register(key, anonymousOwner: anonymous ? connectionID : nil), previous != key {
+            PlaybackStore.post(.surfaceInvalidated(previous))
+            scheduleTeardown(for: previous)
+        }
+        cancelTeardown(for: key)
+        PlaybackStore.post(.surfaceAcquired(key, displayID: destination.displayID, role: destination.isPreview ? .preview : .desktop, choice: playlistChoiceID))
+    }
+
+    private func cacheSnapshot(_ url: URL, videoID: String, destination: AcquisitionDestination) {
+        let w = Int(destination.size.width * destination.scale)
+        let h = Int(destination.size.height * destination.scale)
+        Task { await writeBMPSnapshot(videoURL: url, videoID: videoID, displayPixelWidth: w, displayPixelHeight: h) }
     }
 
     /// CREATE step 1: the remote CAContext and its root layer (seeded with the cached still).
     /// Replies with an error and returns nil if the context can't be made.
     private func makeRootContext(
-        displayID: UInt32?,
-        destSize: CGSize,
-        scaleFactor: CGFloat,
+        destination: AcquisitionDestination,
         cachedStill: CGImage?,
         reply: @escaping @Sendable (Any?, (any Error)?) -> Void,
     ) -> (CAContext, CALayer)? {
         var contextOptions: [String: Any] = [:]
-        if let did = displayID {
+        if let did = destination.displayID {
             contextOptions["displayId"] = did
         }
         let caContextRaw: Any? = contextOptions.isEmpty
@@ -267,15 +287,18 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
             reply(nil, WallpaperText.surfaceError(code: 4))
             return nil
         }
-        let layerFrame = CGRect(origin: .zero, size: destSize)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let layerFrame = CGRect(origin: .zero, size: destination.size)
         let rootLayer = CALayer()
         rootLayer.frame = layerFrame
-        rootLayer.contentsScale = scaleFactor
+        rootLayer.contentsScale = destination.scale
         rootLayer.contentsGravity = .resizeAspectFill
         if let cachedStill {
             rootLayer.contents = cachedStill
         }
         caContext.layer = rootLayer
+        CATransaction.commit()
         CATransaction.flush()
         return (caContext, rootLayer)
     }
@@ -297,140 +320,12 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         CATransaction.commit(); CATransaction.flush()
     }
 
-    /// Everything the CREATE path's renderer task needs, gathered once `acquireBody` has
-    /// installed the surface.
-    private struct RendererCreation {
-        let key: SurfaceKey
-        let rootLayer: CALayer
-        let replyObj: AnyObject
-        let videoURL: URL
-        let cachedStill: CGImage?
-        let position: Double
-        let choiceConfiguration: String
-        let renderChoice: String?
-        let coldStart: Bool
-    }
-
-    /// CREATE step 3: build the VideoRenderer off the queue and reply exactly once: after the
-    /// still is seeded on a cold start, after the first frame on a switch, or immediately on
-    /// failure or when another create is already in flight.
-    private func startRenderer(_ creation: RendererCreation, reply: @escaping @Sendable (Any?, (any Error)?) -> Void) {
-        let key = creation.key, rootLayer = creation.rootLayer, replyObj = creation.replyObj
-        let videoURL = creation.videoURL, cachedStill = creation.cachedStill, position = creation.position
-        let choiceConfiguration = creation.choiceConfiguration, renderChoice = creation.renderChoice
-        let coldStart = creation.coldStart
-        // Claim this surface's single create slot; a racing acquire that lost skips.
-        if SurfaceRegistry.shared.claimRendererCreate(for: key, root: rootLayer) {
-            traceLog("  Setting up VideoRenderer with: \(videoURL.lastPathComponent) (coldStart=\(coldStart))")
-            let boxedRoot = SendableBox(value: rootLayer)
-            let boxedReply = SendableBox(value: replyObj)
-            Task(name: "Create renderer \(key)") { [coldStart, boxedRoot, boxedReply, videoURL, cachedStill, position, key, choiceConfiguration] in
-                let renderer: VideoRenderer
-                do {
-                    renderer = try await VideoRenderer.create(rootLayer: boxedRoot.value, videoURL: videoURL, stillImage: cachedStill, position: position)
-                } catch {
-                    extensionLog("  [Renderer] Failed to create: \(error)")
-                    if SurfaceRegistry.shared.finishRendererCreate(for: key, root: boxedRoot.value) {
-                        PlaylistController.shared.mediaFailed(renderChoice, message: error.localizedDescription)
-                    }
-                    reply(boxedReply.value, nil) // unblock the acquire regardless
-                    return
-                }
-                // Cold start: the IOSurface still is seeded and flushed, so the agent can
-                // host our context without a black gap while the video comes up over it.
-                if coldStart, cachedStill != nil {
-                    reply(boxedReply.value, nil)
-                    traceLog("  [acquire] cold start → replied after still seeded for \(videoURL.lastPathComponent)")
-                }
-                guard SurfaceRegistry.shared.finishRendererCreate(for: key, root: boxedRoot.value, renderer: renderer, videoID: choiceConfiguration) else {
-                    renderer.stop(); if !coldStart || cachedStill == nil {
-                        reply(boxedReply.value, nil)
-                    }; return
-                }
-                await PlaybackStore.shared.follow(renderer, surface: key)
-                await renderer.start()
-                // Switch: reply once the first frame is composited.
-                if !coldStart || cachedStill == nil {
-                    reply(boxedReply.value, nil)
-                }
-            }
-        } else {
-            traceLog("  [acquire] renderer create already in flight for \(key) — skipping duplicate (create path)")
-            reply(replyObj, nil)
-        }
-    }
-
-    private func reuseSurface(
-        _ existing: HostedSurface,
-        key: SurfaceKey,
-        destination: AcquisitionDestination,
-        selection: DisplayProgress?,
-        reply: @escaping @Sendable (Any?, (any Error)?) -> Void,
-    ) {
+    private func resolvedKey(_ id: Any?) -> SurfaceKey? {
         let registry = SurfaceRegistry.shared
-        let destSize = destination.size
-        let scaleFactor = destination.scale
-        let choiceConfiguration = playlistChoiceID
-        let renderChoice = selection?.videoID
-        let position = selection?.positionSeconds ?? 0
-        let videoURL = renderChoice.flatMap { VideoLibrary.shared.videoURL(for: $0) }
-        let cachedStill = loadCachedSnapshotImage(forChoice: renderChoice)
-        traceLog("  [acquire] REUSE ctx=\(existing.contextId) \(key) storedVideoID=\(existing.videoID ?? "nil") newChoice=\(choiceConfiguration) renderer=\(existing.renderer.map { "#\($0.debugID)" } ?? "nil")")
-
-        // Geometry may have changed since this surface was created: a bigger or
-        // smaller display reconnected, or the display switched resolution. Re-frame
-        // the root and renderer layers before re-hosting (issue #21).
-        if let resized = registry.updateGeometryIfChanged(destSize: destSize, scaleFactor: scaleFactor, for: key) {
-            layOutSurface(resized, destSize: destSize, scaleFactor: scaleFactor)
-            extensionLog("  [acquire] REUSE geometry changed → resized \(key) to \(destSize) @\(scaleFactor)x")
+        if let uuid = extractWallpaperUUID(fromID: id) {
+            return registry.key(forWallpaperID: uuid)
         }
-        reconcileSurfaceGeometry(for: key, because: "re-acquire")
-
-        guard let replyObj = createRemoteContextXPC(contextId: existing.contextId) else {
-            reply(nil, WallpaperText.surfaceError(code: 3))
-            return
-        }
-        reply(replyObj, nil)
-
-        if existing.videoID == choiceConfiguration, existing.renderer != nil {
-            traceLog("  [acquire] same choice (\(choiceConfiguration)) and renderer present → no swap")
-            return
-        }
-        guard let videoURL else {
-            traceLog("  [acquire] no video for new choice, keeping current")
-            return
-        }
-        extensionLog("  [acquire] switching to \(videoURL.lastPathComponent) (renderer \(existing.renderer != nil ? "present → switchVideo" : "nil → create"))")
-        if let renderer = existing.renderer {
-            // Switch in place on the already-hosted display layer: a new
-            // AVSampleBufferDisplayLayer added to a hosted context doesn't composite.
-            renderer.play(videoURL, at: position)
-            registry.updateVideoID(choiceConfiguration, for: key)
-        } else if registry.claimRendererCreate(for: key, root: existing.rootLayer) {
-            let boxedRoot = SendableBox(value: existing.rootLayer)
-            Task(name: "Attach renderer \(key)") { [boxedRoot, videoURL, cachedStill, position, key, choiceConfiguration] in
-                let renderer: VideoRenderer
-                do {
-                    renderer = try await VideoRenderer.create(rootLayer: boxedRoot.value, videoURL: videoURL, stillImage: cachedStill, position: position)
-                } catch {
-                    extensionLog("  [Renderer] swap create failed: \(error)")
-                    if SurfaceRegistry.shared.finishRendererCreate(for: key, root: boxedRoot.value) {
-                        PlaylistController.shared.mediaFailed(renderChoice, message: error.localizedDescription)
-                    }
-                    return
-                }
-                guard SurfaceRegistry.shared.finishRendererCreate(for: key, root: boxedRoot.value, renderer: renderer, videoID: choiceConfiguration) else {
-                    renderer.stop()
-                    return
-                }
-                await PlaybackStore.shared.follow(renderer, surface: key)
-                await renderer.start()
-            }
-        } else {
-            traceLog("  [acquire] renderer create already in flight for \(key) — skipping duplicate")
-        }
-        let w = Int(destSize.width * scaleFactor), h = Int(destSize.height * scaleFactor)
-        Task { [videoURL, renderChoice, w, h] in await writeBMPSnapshot(videoURL: videoURL, videoID: renderChoice, displayPixelWidth: w, displayPixelHeight: h) }
+        return registry.anonymousKey(for: connectionID)
     }
 
     func update(withId id: Any?, request: Any?, reply: @escaping @Sendable ((any Error)?) -> Void) {
@@ -456,9 +351,10 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
             }
         }
 
-        let key = extractWallpaperUUID(fromID: id).flatMap { SurfaceRegistry.shared.key(forWallpaperID: $0) }
-        PlaybackStore.post(.agentUpdate(key, mode: mode, activity: activity))
-        extensionLog("=== UPDATE (pid \(connectionPID)) === \(key.map(\.description) ?? "unknown surface → all") mode: \(mode), activity: \(activity)")
+        if let key = resolvedKey(id) {
+            PlaybackStore.post(.agentUpdate(key, mode: mode, activity: activity))
+            traceLog("=== UPDATE (pid \(connectionPID)) === \(key) mode: \(mode), activity: \(activity)")
+        }
         reply(nil)
     }
 
@@ -475,17 +371,10 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         // Space revisit) cancels it. Scoped to one surface, it can never black out another
         // Space, and a superseded UUID cleans up its own context instead of leaking it.
         let registry = SurfaceRegistry.shared
-        guard let uuid = extractWallpaperUUID(fromID: id) else {
-            extensionLog("=== INVALIDATE === no UUID in id → ignore (kept \(registry.count) surface(s))")
-            reply(nil); return
-        }
-        guard let key = registry.key(forWallpaperID: uuid) else {
-            extensionLog("=== INVALIDATE === UUID \(uuid) unknown (not ours / already forgotten) → ignore")
-            reply(nil); return
-        }
+        guard let key = resolvedKey(id) else { reply(nil); return }
         PlaylistController.shared.checkpoint()
         PlaybackStore.post(.surfaceInvalidated(key))
-        registry.forget(wallpaperID: uuid)
+        registry.forget(wallpaperID: key.surfaceUUID)
         scheduleTeardown(for: key)
         extensionLog("=== INVALIDATE === \(key) → tear down in \(Lifecycle.teardownGrace)s unless re-acquired")
         reply(nil)
@@ -494,12 +383,11 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
     func snapshot(withId id: Any?, reply: @escaping @Sendable (Any?, (any Error)?) -> Void) {
         markServed()
         let registry = SurfaceRegistry.shared
-        let key = extractWallpaperUUID(fromID: id).flatMap { registry.key(forWallpaperID: $0) }
-        let sample = key.flatMap { registry.surface(for: $0)?.renderer?.clockSample() }
-        let fallback = VideoLibrary.shared.config.playlist.videoIDs.compactMap { VideoLibrary.shared.videoURL(for: $0) }.first
-        guard let url = sample?.url ?? fallback else { reply(nil, nil); return }
+        let surface = extractWallpaperUUID(fromID: id).flatMap { registry.surface(forWallpaperID: $0) }
+        let sample = surface?.renderer?.clockSample()
+        guard let url = sample?.url ?? VideoLibrary.shared.firstAvailableURL() else { reply(nil, nil); return }
         let time = sample.map { CMTime(seconds: $0.seconds, preferredTimescale: 60_000) }
-        let displayPixels = key.flatMap { registry.surface(for: $0) }.map {
+        let displayPixels = surface.map {
             CGSize(width: $0.destSize.width * $0.scaleFactor, height: $0.destSize.height * $0.scaleFactor)
         }
         Task { await reply(createSnapshotViaRuntime(videoURL: url, currentTime: time, displayPixels: displayPixels), nil) }

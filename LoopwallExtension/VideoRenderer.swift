@@ -109,7 +109,7 @@ final class VideoRenderer: @unchecked Sendable {
     private func publishClock() {
         let snapshot = ClockSnapshot(
             url: asset.url,
-            openURLs: [asset.url] + [currentReader, nextReader].compactMap { ($0?.asset as? AVURLAsset)?.url },
+            openURLs: [asset.url] + [currentReader, nextReader?.reader].compactMap { ($0?.asset as? AVURLAsset)?.url },
             epoch: clockEpoch,
             ready: hasStarted && !flushInFlight && isRunning,
             failedURL: failedURL,
@@ -120,29 +120,22 @@ final class VideoRenderer: @unchecked Sendable {
     }
 
     /// The task feeding this renderer its surface's targets (`PlaybackStore.follow`).
-    private let followTask = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+    private var followTask: Task<Void, Never>?
 
     private var currentReader: AVAssetReader? {
         didSet { publishClock() }
     }
     private var currentOutput: AVAssetReaderTrackOutput?
-    private var nextReader: AVAssetReader? {
+    private var nextReader: (reader: AVAssetReader, output: AVAssetReaderTrackOutput)? {
         didSet { publishClock() }
     }
-    private var nextOutput: AVAssetReaderTrackOutput?
 
-    /// A renderer `flush` (decoder reset) is the one async hop in the pipeline, and
-    /// TWO overlapping flushes corrupt the renderer (rapid-switch breakage). These two
-    /// flags — touched ONLY on `queue` — serialize it: at most one flush is ever in
-    /// flight, and a switch arriving during a flush is coalesced, so when the flush
-    /// completes we restart once to whatever the latest selected asset is.
+    /// One decoder reset can satisfy all switches received before it completes.
     private var flushInFlight = false {
         didSet { publishClock() }
     }
-    private var restartPending = false
-
-    /// Diagnostic: number of remaining feed-loop ticks to log after a restart.
-    private var feedLogBudget = 0
+    /// A queued EOF or recovery callback must still belong to this reader.
+    private var feedGeneration = 0
 
     // Gapless looping state.
     // ptsOffset accumulates across loops so both DTS and PTS are monotonically increasing.
@@ -155,9 +148,7 @@ final class VideoRenderer: @unchecked Sendable {
 
     @MainActor
     static func create(
-        rootLayer: CALayer,
         videoURL: URL,
-        stillImage: CGImage? = nil,
         position: Double = 0,
     ) async throws -> VideoRenderer {
         let (asset, track, duration) = try await retryRendererCreation {
@@ -165,8 +156,6 @@ final class VideoRenderer: @unchecked Sendable {
         }
         let displayLayer = AVSampleBufferDisplayLayer()
         displayLayer.videoGravity = .resizeAspectFill
-        displayLayer.frame = rootLayer.bounds
-        displayLayer.contentsScale = rootLayer.contentsScale
         // Opaque: the per-surface context fix (each Space/lock surface owns its own
         // CAContext) is what stops the black, not this layer's opacity. Leaving the
         // layer non-opaque only adds a per-frame blend against what's behind it, which
@@ -178,14 +167,11 @@ final class VideoRenderer: @unchecked Sendable {
         // Agent hosts our context the instant we reply, and without this an as-yet-empty
         // layer flashes black (the residual "black still"). Apple sets this on every AVSBDL.
         setDisallowsVideoLayerDisplayCompositing(displayLayer, true)
-        // Added to the tree in init() inside an action-free transaction (below).
 
-        return VideoRenderer(
-            rootLayer: rootLayer,
+        return try VideoRenderer(
             displayLayer: displayLayer,
             asset: asset,
             videoTrack: track,
-            stillImage: stillImage,
             position: position, duration: duration,
         )
     }
@@ -207,13 +193,11 @@ final class VideoRenderer: @unchecked Sendable {
 
     @MainActor
     private init(
-        rootLayer: CALayer,
         displayLayer: AVSampleBufferDisplayLayer,
         asset: AVURLAsset,
         videoTrack: AVAssetTrack,
-        stillImage: CGImage?,
         position: Double, duration: Double,
-    ) {
+    ) throws {
         self.duration = duration
         self.startPosition = max(0, position).truncatingRemainder(dividingBy: duration)
         self.displayLayer = displayLayer
@@ -230,40 +214,35 @@ final class VideoRenderer: @unchecked Sendable {
             sourceClock: CMClockGetHostTimeClock(),
             timebaseOut: &tb,
         )
-        self.timebase = tb!
+        guard let tb else { throw CocoaError(.featureUnsupported) }
+        self.timebase = tb
         CMTimebaseSetTime(timebase, time: .zero)
         // Rate stays 0 until start() — prevents the timebase from advancing
         // during the async gap between init and start, which would cause
         // the first batch of frames to be considered "late" and dropped.
         CMTimebaseSetRate(timebase, rate: 0.0)
         displayLayer.controlTimebase = timebase
+    }
 
-        // Install the layers and seed the still in ONE action-free transaction, so
-        // Core Animation doesn't play an implicit "onOrderIn" animation (the video
-        // appearing to zoom/fade in). The still is an IOSurface-backed sample buffer
-        // at PTS 0 — unlike CALayer.contents (black when hosted cross-process) it
-        // composites into WallpaperAgent's CALayerHost, so the desktop shows the
-        // still immediately; the video's first real frame (also PTS 0) plays over it
-        // once rate=1.
+    /// Called once on Lifecycle.queue, after checking ownership of the hosted root.
+    /// Preparing an asset never touches a live (or already invalidated) layer tree.
+    @discardableResult
+    func attach(to rootLayer: CALayer, stillImage: CGImage? = nil) -> Bool {
+        let still = stillImage.flatMap(makeStillSampleBuffer)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        displayLayer.frame = rootLayer.bounds
+        displayLayer.contentsScale = rootLayer.contentsScale
         rootLayer.addSublayer(displayLayer)
-        traceLog("  [Renderer #\(debugID)] CREATED for \(asset.url.lastPathComponent), displayLayer=\(ObjectIdentifier(displayLayer)), rootLayer sublayers=\((rootLayer.sublayers?.count ?? 0))")
-        if let stillImage, let stillBuffer = makeStillSampleBuffer(from: stillImage) {
-            // Tag DisplayImmediately so the still is shown the instant it's enqueued,
-            // rather than waiting on the control timebase (which is frozen at rate 0 here).
-            // Without this the frame can sit undisplayed → the layer reads empty → black.
-            Self.setDisplayImmediately(stillBuffer)
-            renderer.enqueue(stillBuffer)
-            traceLog("  [Renderer #\(debugID)] Seeded still into display layer (\(stillImage.width)x\(stillImage.height))")
-        } else {
-            traceLog("  [Renderer #\(debugID)] No still to seed (stillImage present: \(stillImage != nil))")
+        if let still {
+            Self.setDisplayImmediately(still)
+            renderer.enqueue(still)
         }
+        // The hosted video layer owns the IOSurface still from here on.
+        rootLayer.contents = nil
         CATransaction.commit()
-        // flush() (not just commit()) is what pushes the layer tree to the render
-        // server for a REMOTE context — without it the still never reaches the
-        // WindowServer and the desktop stays black until a later flush.
         CATransaction.flush()
+        return still != nil
     }
 
     /// Start playback and return once the first frame is on screen.
@@ -282,83 +261,52 @@ final class VideoRenderer: @unchecked Sendable {
     func start() async {
         await withCheckedContinuation { (firstFrame: CheckedContinuation<Void, Never>) in
             queue.async { [self] in
-                beginPlayback { firstFrame.resume() }
+                defer { firstFrame.resume() }
+                guard isRunning, !hasStarted, !flushInFlight else { return }
+                beginPlayback(replacing: false)
             }
         }
     }
 
-    /// Runs on `queue`. Calls `firstFrameShown` exactly once.
-    private func beginPlayback(firstFrameShown: () -> Void) {
-        traceLog("  [start #\(debugID)] asset=\(asset.url.lastPathComponent) paused=\(isPaused)")
-        guard isRunning else {
-            traceLog("  [start #\(debugID)] aborted — already stopped")
-            firstFrameShown()
-            return
-        }
-        guard let reader = try? AVAssetReader(asset: asset) else {
-            firstFrameShown()
-            return
-        }
-        let start = CMTime(seconds: startPosition, preferredTimescale: 60_000)
+    private func makeReader(start: CMTime = .zero) -> (AVAssetReader, AVAssetReaderTrackOutput)? {
+        guard let reader = try? AVAssetReader(asset: asset) else { return nil }
         reader.timeRange = CMTimeRange(start: start, duration: .positiveInfinity)
         let output = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
         output.alwaysCopiesSampleData = false
+        guard reader.canAdd(output) else { return nil }
         reader.add(output)
-        guard reader.startReading() else { recordFailure(asset.url); firstFrameShown(); return }
-        hasStarted = true
+        return (reader, output)
+    }
 
-        // Reset the timebase before the first enqueue so the frame isn't seen as late.
-        CMTimebaseSetTime(timebase, time: start)
-
-        // Enqueue the first frame and flush it to the render server inside an
-        // action-free transaction, so the context is displaying video before the
-        // acquire reply is released.
-        if let firstSample = output.copyNextSampleBuffer() {
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            renderer.enqueue(firstSample)
-            CATransaction.commit()
-            CATransaction.flush()
-        } else {
-            recordFailure(asset.url); firstFrameShown(); return
+    /// The first enqueue happens with a frozen clock, after any flush has completed.
+    private func beginPlayback(replacing: Bool) {
+        let start = CMTime(seconds: startPosition, preferredTimescale: 60_000)
+        guard let (reader, output) = makeReader(start: start), reader.startReading(),
+              let first = output.copyNextSampleBuffer() else {
+            recordFailure(asset.url)
+            return
         }
-        presented()
-
+        CMTimebaseSetTime(timebase, time: start)
         currentReader = reader
         currentOutput = output
         ptsOffset = .zero
         lastEnqueuedEnd = start
-
-        CMTimebaseSetRate(timebase, rate: 1.0)
-        firstFrameShown()
+        if replacing {
+            Self.setDisplayImmediately(first)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        enqueue(first)
+        CATransaction.commit()
+        CATransaction.flush()
+        failedURL = nil
+        hasStarted = true
+        CMTimebaseSetRate(timebase, rate: 1)
         if isPaused {
             holdAfterFirstFrame()
             scheduleDeepPause()
         }
-
-        prepareNextReader()
         feedFromCurrentReader()
-    }
-
-    /// Re-frame the video layer to a new destination geometry (points) and backing
-    /// scale, used when a display reconnects at, or switches to, a different
-    /// resolution. The layer fills the root with `resizeAspectFill`, so re-framing it
-    /// to the full bounds is all that's needed. Synchronous, inside an action-free
-    /// flushed transaction, like the acquire path's own layer mutations.
-    func resize(to destSize: CGSize, scale: CGFloat) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        displayLayer.frame = CGRect(origin: .zero, size: destSize)
-        displayLayer.contentsScale = scale
-        CATransaction.commit()
-        CATransaction.flush()
-        traceLog("  [resize #\(debugID)] → \(destSize) @\(scale)x")
-    }
-
-    /// A shown first frame means the asset decodes: forget earlier failures.
-    private func presented() {
-        failedURL = nil
-        failures.presented()
     }
 
     private func recordFailure(_ url: URL) {
@@ -410,6 +358,8 @@ final class VideoRenderer: @unchecked Sendable {
         pendingURL = nil; loadTask = nil
         // Record the requested URL: `asset` is still the old video when this fails.
         guard let (track, length) = loaded?.value, length.isFinite, length > 0 else { recordFailure(newAsset.url); return }
+        failures.presented()
+        hasStarted = false
         failedURL = nil
         asset = newAsset; videoTrack = track; duration = length
         startPosition = max(0, position).truncatingRemainder(dividingBy: duration)
@@ -450,22 +400,32 @@ final class VideoRenderer: @unchecked Sendable {
     /// Stop playback for good. Synchronous with the renderer queue, so no callback is
     /// mid-flight when the readers are cancelled. Must not be called on that queue.
     func stop() {
-        followTask.withLock { $0?.cancel(); $0 = nil }
         queue.sync {
-            extensionLog("  [stop #\(debugID)] stopping renderer for \(asset.url.lastPathComponent)")
+            guard isRunning else { return }
             isRunning = false
-            playToken += 1; loadTask?.cancel(); loadTask = nil
+            followTask?.cancel()
+            followTask = nil
+            playToken += 1
+            loadTask?.cancel()
+            loadTask = nil
+            pendingURL = nil
             cancelDeepPauseTimer()
-            renderer.stopRequestingMediaData()
-            currentReader?.cancelReading()
-            nextReader?.cancelReading()
+            CMTimebaseSetRate(timebase, rate: 0)
+            releaseReaders()
         }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         displayLayer.removeFromSuperlayer()
+        CATransaction.commit()
+        CATransaction.flush()
     }
 
-    /// Adopt the task that feeds this renderer its targets; `stop()` cancels it.
     func setFollowTask(_ task: Task<Void, Never>) {
-        followTask.withLock { $0?.cancel(); $0 = task }
+        queue.async { [self] in
+            guard isRunning else { task.cancel(); return }
+            followTask?.cancel()
+            followTask = task
+        }
     }
 
     // MARK: - Targets
@@ -499,24 +459,24 @@ final class VideoRenderer: @unchecked Sendable {
         cancelDeepPauseTimer()
         guard !flushInFlight else { return }
         if currentReader == nil {
-            wakeFromDeepPause()
+            restartFromCurrentPosition()
         } else {
             CMTimebaseSetRate(timebase, rate: 1.0)
         }
     }
 
-    /// The readers were freed by a deep pause. Rebuild them continuing from the paused
-    /// position, so a lock or display-sleep wake resumes the same moment of the video.
-    private func wakeFromDeepPause() {
+    /// A decoder reset after a deep pause or discontinuity stays on this clip.
+    private func restartFromCurrentPosition() {
         guard hasStarted else { return }
-        recreatePlayback(seamlessResume: true)
-        CMTimebaseSetRate(timebase, rate: 1.0)
+        startPosition = clockSample().seconds.truncatingRemainder(dividingBy: duration)
+        restartWithCurrentAsset()
     }
 
     private static let firstFrameRunway: TimeInterval = 0.25
     private func holdAfterFirstFrame() {
-        queue.asyncAfter(deadline: .now() + Self.firstFrameRunway) { [self] in
-            guard isRunning, isPaused else { return }
+        let epoch = clockEpoch
+        queue.asyncAfter(deadline: .now() + Self.firstFrameRunway) { [weak self] in
+            guard let self, isRunning, isPaused, clockEpoch == epoch else { return }
             CMTimebaseSetRate(timebase, rate: 0)
         }
     }
@@ -527,7 +487,7 @@ final class VideoRenderer: @unchecked Sendable {
     // After a sustained pause (lock screen overnight, brightness at zero, etc.)
     // the asset reader still holds decoded buffers and the underlying video
     // decoder. Tearing them down frees memory and lets the system fully idle.
-    // On resume we recreate the pipeline from scratch via `recreatePlayback()`.
+    // Resume uses the same serialized reset as switching videos.
 
     private static let deepPauseDelay: TimeInterval = 30
 
@@ -551,333 +511,115 @@ final class VideoRenderer: @unchecked Sendable {
     private func enterDeepPause() {
         deepPauseTimer = nil
         guard isRunning, isPaused, currentReader != nil else { return }
-        renderer.stopRequestingMediaData()
-        currentReader?.cancelReading()
-        nextReader?.cancelReading()
-        currentReader = nil
-        currentOutput = nil
-        nextReader = nil
-        nextOutput = nil
+        releaseReaders()
         extensionLog("  [Renderer] Deep-paused — freed asset readers")
     }
 
-    /// Rebuild the playback pipeline on the renderer queue. Two modes:
-    /// - `seamlessResume: true` (deep-pause wake): CONTINUE from the paused timebase
-    ///   position, keeping the last frame on screen — no black flash, no restart-from-0.
-    ///   This is what a screen-lock/display-sleep wake uses so the video resumes where it
-    ///   left off (Kiri: "show the same video continuously", not blink-and-restart).
-    /// - `seamlessResume: false` (error recovery): hard reset to time 0 and clear the
-    ///   (possibly corrupt) displayed frame.
-    /// Caller restores the timebase rate.
-    private func recreatePlayback(seamlessResume: Bool = false) {
-        traceLog("  [recreatePlayback #\(debugID)] seamless=\(seamlessResume) asset=\(asset.url.lastPathComponent)")
+    private func releaseReaders() {
+        feedGeneration += 1
         renderer.stopRequestingMediaData()
         currentReader?.cancelReading()
-        nextReader?.cancelReading()
+        nextReader?.reader.cancelReading()
+        currentReader = nil
+        currentOutput = nil
         nextReader = nil
-        nextOutput = nil
-
-        let seconds = max(0, CMTimebaseGetTime(timebase).seconds).truncatingRemainder(dividingBy: duration)
-        let resumeTime = CMTime(seconds: seconds, preferredTimescale: 60_000)
-        clockEpoch += 1
-        CMTimebaseSetTime(timebase, time: resumeTime)
-        let continuing = seamlessResume && resumeTime.isNumeric && resumeTime > .zero
-        // Keep the last displayed frame when continuing (no black); clear it on error reset.
-        renderer.flush(removingDisplayedImage: !continuing)
-
-        guard let reader = try? AVAssetReader(asset: asset) else {
-            extensionLog("  [recreatePlayback] FAILED to create AVAssetReader for \(asset.url.lastPathComponent)")
-            currentReader = nil
-            currentOutput = nil
-            return
-        }
-        if continuing {
-            // Resume reading from the paused position (AVAssetReader seeks to the enclosing
-            // keyframe and emits from here) so playback continues instead of restarting.
-            reader.timeRange = CMTimeRange(start: resumeTime, duration: .positiveInfinity)
-        }
-        let output = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
-        output.alwaysCopiesSampleData = false
-        reader.add(output)
-        reader.startReading()
-        currentReader = reader
-        currentOutput = output
-
-        ptsOffset = .zero
-        lastEnqueuedEnd = continuing ? resumeTime : .zero
-        if !continuing {
-            CMTimebaseSetTime(timebase, time: .zero)
-        }
-
-        // Enqueue the first frame tagged DisplayImmediately so it replaces the held frame the
-        // instant it decodes — seamless when continuing, and no wait-on-timebase on reset.
-        if let first = output.copyNextSampleBuffer() {
-            Self.setDisplayImmediately(first)
-            renderer.enqueue(first)
-            let pts = CMSampleBufferGetPresentationTimeStamp(first)
-            let dur = CMSampleBufferGetDuration(first)
-            if pts.isValid {
-                lastEnqueuedEnd = dur.isValid && dur > .zero
-                    ? CMTimeAdd(pts, dur)
-                    : CMTimeAdd(pts, CMTime(value: 1, timescale: 60))
-            }
-            failedURL = nil
-        }
-
-        prepareNextReader()
-        feedFromCurrentReader()
     }
 
-    /// Restart playback on the already-set `asset`/`videoTrack` from time 0 — the
-    /// video changed, so there's no timeline to preserve (that's only for gapless
-    /// looping of the SAME clip). This is `start()`'s sequence applied to a live
-    /// renderer: freeze the clock (rate 0) so the fresh PTS-0 frames aren't judged
-    /// "late", async-flush the decoder (a `flush` is a decoder RESET and discards
-    /// anything enqueued before it completes — that was the "no reaction" bug), then
-    /// in the completion reset the timeline to 0, enqueue the first IDR frame, and
-    /// resume at rate 1. `removingDisplayedImage:false` holds the last frame (no
-    /// black) until that first frame lands. Must run on `queue`.
+    /// Reset in place, retaining the displayed frame. Nothing is fed during the
+    /// reset, so its completion can start the latest asset without a second flush.
     private func restartWithCurrentAsset() {
-        // Serialize the decoder reset: if a flush is already in flight, just mark that
-        // a restart is wanted. When that flush completes it will restart to whatever
-        // `asset` is by then (the latest pick) — so rapid switching coalesces to one
-        // reset per settle, never two overlapping flushes.
-        traceLog("  [restart #\(debugID)] ENTER flushInFlight=\(flushInFlight) restartPending=\(restartPending) asset=\(asset.url.lastPathComponent)")
-        if flushInFlight {
-            restartPending = true
-            traceLog("  [restart #\(debugID)] flush in flight → coalescing to latest (\(asset.url.lastPathComponent))")
-            return
-        }
+        guard isRunning, !flushInFlight else { return }
         flushInFlight = true
         clockEpoch += 1
-        // Freeze the clock up front so it can't advance past PTS 0 during the async
-        // flush — otherwise the first frames arrive "late" and get dropped.
-        CMTimebaseSetRate(timebase, rate: 0.0)
-        renderer.stopRequestingMediaData()
-        currentReader?.cancelReading()
-        nextReader?.cancelReading()
-        nextReader = nil
-        nextOutput = nil
-
-        traceLog("  [restart #\(debugID)] flushing decoder for \(asset.url.lastPathComponent)")
-        // Keep the currently displayed frame (no blank) — the first new frame below is
-        // tagged DisplayImmediately, which replaces it the instant it decodes.
+        CMTimebaseSetRate(timebase, rate: 0)
+        releaseReaders()
         renderer.flush(removingDisplayedImage: false) { [weak self] in
-            guard let self else { extensionLog("  [restart] FLUSH-CB but self gone (flushInFlight leaks!)"); return }
-            traceLog("  [restart #\(debugID)] FLUSH-CB fired (rendererStatus=\(renderer.status.rawValue)) → hop to queue")
-            queue.async { [weak self] in
-                guard let self else { return }
+            self?.queue.async { [weak self] in
+                guard let self, isRunning else { return }
+                beginPlayback(replacing: true)
                 flushInFlight = false
-                traceLog("  [restart #\(debugID)] FLUSH-CB on queue: flushInFlight→false, restartPending=\(restartPending), asset=\(asset.url.lastPathComponent), isRunning=\(isRunning)")
-                // Switches arrived during the flush → do exactly one more restart to
-                // the newest asset, instead of feeding this (now stale) one.
-                if restartPending {
-                    restartPending = false
-                    traceLog("  [restart #\(debugID)] coalesced → restarting to \(asset.url.lastPathComponent)")
-                    restartWithCurrentAsset()
-                    return
-                }
-                guard isRunning else { return }
-                guard let reader = try? AVAssetReader(asset: asset) else {
-                    extensionLog("  [restart #\(debugID)] FAILED to create AVAssetReader for \(asset.url.lastPathComponent)")
-                    currentReader = nil
-                    currentOutput = nil
-                    return
-                }
-                let start = CMTime(seconds: startPosition, preferredTimescale: 60_000)
-                reader.timeRange = CMTimeRange(start: start, duration: .positiveInfinity)
-                let output = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
-                output.alwaysCopiesSampleData = false
-                reader.add(output)
-                guard reader.startReading() else { recordFailure(asset.url); return }
-                currentReader = reader
-                currentOutput = output
-
-                // Fresh timeline from 0.
-                ptsOffset = .zero
-                lastEnqueuedEnd = start
-                CMTimebaseSetTime(timebase, time: start)
-
-                // Enqueue the first (IDR) frame while the clock is still frozen, exactly
-                // like start(), so it isn't dropped as late. Tag it DisplayImmediately so
-                // it replaces the retained old frame the moment it decodes — an instant,
-                // blank-free swap that doesn't depend on the timebase (important since a
-                // switch can land while paused, rate=0).
-                if let first = output.copyNextSampleBuffer() {
-                    Self.setDisplayImmediately(first)
-                    renderer.enqueue(first)
-                    let pts = CMSampleBufferGetPresentationTimeStamp(first)
-                    let dur = CMSampleBufferGetDuration(first)
-                    if pts.isValid {
-                        lastEnqueuedEnd = dur.isValid && dur > .zero
-                            ? CMTimeAdd(pts, dur)
-                            : CMTimeAdd(pts, CMTime(value: 1, timescale: 60))
-                    }
-                } else {
-                    recordFailure(asset.url); return
-                }
-                presented()
-
-                CMTimebaseSetRate(timebase, rate: 1.0)
-                if isPaused {
-                    holdAfterFirstFrame()
-                }
-                traceLog("  [restart #\(debugID)] playing \(asset.url.lastPathComponent) rate=\(isPaused ? 0 : 1) "
-                    + "rendererStatus=\(renderer.status.rawValue) requiresFlush=\(renderer.requiresFlushToResumeDecoding) "
-                    + "readerStatus=\(reader.status.rawValue) err=\(renderer.error?.localizedDescription ?? "-")")
-                feedLogBudget = 4
-                prepareNextReader()
-                feedFromCurrentReader()
             }
         }
     }
 
-    /// Rebuild after a `.failed` renderer. If rebuilding has not helped (see
-    /// `RenderFailureCounter`), report the failure and pause instead of looping.
+    /// An enqueue alone does not prove that decoding recovered.
     private func recoverOrGiveUp() {
-        guard failures.failed(asset.url) else { return recoverFromError() }
-        recordFailure(asset.url)
-        currentPolicy = .paused
-        pause()
-    }
-
-    /// Reset everything and restart playback from scratch after a decoder error.
-    private func recoverFromError() {
-        recreatePlayback()
-        CMTimebaseSetRate(timebase, rate: isPaused ? 0.0 : 1.0)
-    }
-
-    // MARK: - Preloaded Loop Reader
-
-    private func prepareNextReader() {
-        queue.async { [weak self] in
-            guard let self, isRunning else { return }
-            installNextReader(asset: asset, track: videoTrack)
-        }
-    }
-
-    /// Build an asset reader on the renderer queue and store it as the
-    /// preloaded next reader. Must run on `queue`.
-    private func installNextReader(asset: AVURLAsset, track: AVAssetTrack) {
-        guard let reader = try? AVAssetReader(asset: asset) else {
-            traceLog("  [Renderer] Failed to create next reader")
+        if failures.failed(asset.url) {
+            recordFailure(asset.url)
+            currentPolicy = .paused
+            pause()
             return
         }
-        let output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
-        output.alwaysCopiesSampleData = false
-        reader.add(output)
-        nextReader = reader
-        nextOutput = output
+        restartFromCurrentPosition()
     }
 
-    /// Swap to the preloaded next reader at a loop boundary.
-    /// Uses timing offset for gapless continuation — no flush, no timebase reset.
+    /// Continue the timeline gaplessly. An empty reader must not spin at EOF.
     private func swapToNextReader() {
-        renderer.stopRequestingMediaData()
-
-        // Advance offset so the next loop's DTS/PTS continue the timeline.
-        ptsOffset = lastEnqueuedEnd
-        // A whole loop played without a decoder failure.
-        failures.presented()
-
-        if let nr = nextReader, let no = nextOutput {
-            if let nrAsset = nr.asset as? AVURLAsset, nrAsset.url != asset.url {
-                asset = nrAsset
-                videoTrack = no.track
-                traceLog("  [Renderer] Switched variant: \(nrAsset.url.lastPathComponent)")
-            }
-            currentReader = nr
-            currentOutput = no
-            nextReader = nil
-            nextOutput = nil
-        } else {
-            traceLog("  [Renderer] Next reader not ready, creating synchronously")
-            guard let reader = try? AVAssetReader(asset: asset) else {
-                traceLog("  [Renderer] Failed to create fallback reader")
-                return
-            }
-            let output = AVAssetReaderTrackOutput(track: videoTrack, outputSettings: nil)
-            output.alwaysCopiesSampleData = false
-            reader.add(output)
-            currentReader = reader
-            currentOutput = output
+        guard lastEnqueuedEnd > ptsOffset,
+              let (reader, output) = nextReader ?? makeReader(), reader.startReading() else {
+            recordFailure(asset.url)
+            return
         }
-
-        currentReader?.startReading()
-
-        prepareNextReader()
+        ptsOffset = lastEnqueuedEnd
+        failures.presented()
+        currentReader = reader
+        currentOutput = output
         feedFromCurrentReader()
     }
 
-    // MARK: - Playback Loop
+    /// Leave AVFoundation's non-reentrant request callback before changing the
+    /// reader. A switch, deep pause or stop invalidates even already queued work.
+    private func endFeed(recover: Bool) {
+        feedGeneration += 1
+        let generation = feedGeneration
+        renderer.stopRequestingMediaData()
+        queue.async { [weak self] in
+            guard let self, isRunning, generation == feedGeneration, !flushInFlight else { return }
+            if recover {
+                recoverOrGiveUp()
+            } else {
+                swapToNextReader()
+            }
+        }
+    }
 
     private func feedFromCurrentReader() {
+        nextReader = makeReader()
+        let generation = feedGeneration
         renderer.requestMediaDataWhenReady(on: queue) { [weak self] in
-            guard let self, isRunning else {
-                self?.renderer.stopRequestingMediaData()
+            guard let self, isRunning, generation == feedGeneration else { return }
+            if renderer.status == .failed || renderer.requiresFlushToResumeDecoding {
+                endFeed(recover: true)
                 return
             }
-
-            // Unrecoverable failure — full reset.
-            // Dispatch async: requestMediaDataWhenReady is not reentrant.
-            if renderer.status == .failed {
-                extensionLog("  [Renderer] Status failed: \(renderer.error?.localizedDescription ?? "unknown"), recovering")
-                renderer.stopRequestingMediaData()
-                queue.async { [weak self] in
-                    self?.recoverOrGiveUp()
-                }
-                return
-            }
-
-            // Decoder hit a discontinuity or error — flush and continue feeding.
-            if renderer.requiresFlushToResumeDecoding {
-                traceLog("  [feed #\(debugID)] requiresFlushToResumeDecoding=YES → renderer.flush() (frames enqueued after may be discarded); status=\(renderer.status.rawValue)")
-                renderer.flush()
-            }
-
-            var enqueuedThisTick = 0
             while renderer.isReadyForMoreMediaData {
-                if let sample = currentOutput?.copyNextSampleBuffer() {
-                    let adjusted = offsetTimingForLoop(sample)
-                    enqueuedThisTick += 1
-
-                    // Track the highest end time (max handles B-frame reordering).
-                    // Some containers emit padding samples with invalid PTS — skip those
-                    // to prevent NaN from poisoning the timeline offset.
-                    let pts = CMSampleBufferGetPresentationTimeStamp(adjusted)
-                    let dur = CMSampleBufferGetDuration(adjusted)
-                    if pts.isValid {
-                        let sampleEnd = dur.isValid && dur > .zero
-                            ? CMTimeAdd(pts, dur)
-                            : CMTimeAdd(pts, CMTime(value: 1, timescale: 60))
-                        if sampleEnd > lastEnqueuedEnd {
-                            lastEnqueuedEnd = sampleEnd
-                        }
-                    }
-
-                    renderer.enqueue(adjusted)
-                } else {
-                    // Dispatch async: requestMediaDataWhenReady is not reentrant.
-                    if feedLogBudget > 0 {
-                        traceLog("  [feed #\(debugID)] reader exhausted after enqueuing this tick=\(enqueuedThisTick); status=\(renderer.status.rawValue) → swapToNextReader")
-                    }
-                    renderer.stopRequestingMediaData()
-                    if currentReader?.status == .failed {
-                        recordFailure(asset.url); return
-                    }
-                    queue.async { [weak self] in
-                        self?.swapToNextReader()
+                guard let sample = currentOutput?.copyNextSampleBuffer() else {
+                    if currentReader?.status == .completed {
+                        endFeed(recover: false)
+                    } else {
+                        feedGeneration += 1
+                        renderer.stopRequestingMediaData()
+                        recordFailure(asset.url)
                     }
                     return
                 }
-            }
-            if feedLogBudget > 0 {
-                feedLogBudget -= 1
-                traceLog("  [feed #\(debugID)] tick enqueued=\(enqueuedThisTick) status=\(renderer.status.rawValue) "
-                    + "requiresFlush=\(renderer.requiresFlushToResumeDecoding) ready=\(renderer.isReadyForMoreMediaData) "
-                    + "timebase=\(CMTimebaseGetTime(timebase).seconds)")
+                enqueue(offsetTimingForLoop(sample))
             }
         }
+    }
+
+    /// Use the maximum presentation end, including the first frame of short
+    /// clips. Decode order can differ from presentation order for B-frames.
+    private func enqueue(_ sample: CMSampleBuffer) {
+        let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+        let dur = CMSampleBufferGetDuration(sample)
+        if pts.isNumeric {
+            let end = CMTimeAdd(pts, dur.isNumeric && dur > .zero ? dur : CMTime(value: 1, timescale: 60))
+            if end.isNumeric, end > lastEnqueuedEnd {
+                lastEnqueuedEnd = end
+            }
+        }
+        renderer.enqueue(sample)
     }
 
     /// Offset both DTS and PTS of a sample for gapless looping.

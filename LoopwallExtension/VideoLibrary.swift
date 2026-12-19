@@ -8,23 +8,23 @@ final class VideoLibrary: Sendable {
     static var documents: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
     }
-    private let lock = OSAllocatedUnfairLock(initialState: LibraryConfig())
+    private let lock = OSAllocatedUnfairLock(initialState: LibrarySnapshot())
     private let videosDir = documents.appendingPathComponent("videos")
-    var config: LibraryConfig {
+    var snapshot: LibrarySnapshot {
         lock.withLock { $0 }
     }
-    var entries: [MediaEntry] {
-        config.media
+    var config: LibraryConfig {
+        snapshot.config
     }
 
-    func entry(for id: String) -> MediaEntry? {
-        entries.first { $0.id == id }
+    func firstAvailableURL() -> URL? {
+        snapshot.firstAvailableURL(availableURL)
     }
     func videoURL(for entry: MediaEntry) -> URL {
         videosDir.appendingPathComponent(entry.id).appendingPathComponent(entry.filename)
     }
     func videoURL(for id: String) -> URL? {
-        entry(for: id).flatMap(availableURL)
+        snapshot.entry(for: id).flatMap(availableURL)
     }
     /// The entry's file, or nil when it is outside the library or missing on disk (one stat).
     func availableURL(for entry: MediaEntry) -> URL? {
@@ -37,7 +37,8 @@ final class VideoLibrary: Sendable {
         guard FileManager.default.fileExists(atPath: url.path) else { return false }
         do {
             let config = try JSONDecoder().decode(LibraryConfig.self, from: Data(contentsOf: url)).validated()
-            lock.withLock { $0 = config }
+            let next = LibrarySnapshot(config)
+            lock.withLock { $0 = next }
             return true
         } catch {
             extensionLog("[Library] Keeping last valid configuration: \(error)")

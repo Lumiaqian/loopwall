@@ -12,14 +12,22 @@ nonisolated enum PlaylistCadence {
         dirty || now.timeIntervalSince(lastRefresh) >= displayRefreshInterval
     }
 
-    /// Tick period while a desktop surface is presented, and while nothing is.
+    /// Poll at 10 Hz only during handoff and near a deadline. Playback itself is
+    /// driven by the media timebase, independent of the controller's timer.
     static let presentingTickMilliseconds = 100
     static let idleTickMilliseconds = 1_000
 
-    /// 10 Hz only while some desktop surface is actually presented and the displays
-    /// are awake; otherwise the tick only has to notice that something started.
-    static func tickMilliseconds(presenting: Bool, displaysAsleep: Bool) -> Int {
-        presenting && !displaysAsleep ? presentingTickMilliseconds : idleTickMilliseconds
+    static func needsFastTick(progress: DisplayProgress, items: PlayablePlaylist, rule: PlaylistSpec, tracking: Bool) -> Bool {
+        guard let item = items.entry(for: progress.videoID) else { return false }
+        guard tracking else { return true }
+        let remaining: Double
+        if rule.advanceMode == "duration" {
+            remaining = Double(rule.intervalSeconds) - progress.itemElapsedSeconds
+        } else {
+            guard items.entries.count > 1 else { return false }
+            remaining = item.durationSeconds - progress.positionSeconds
+        }
+        return remaining <= Double(idleTickMilliseconds + presentingTickMilliseconds) / 1_000
     }
 
     /// runtime.json is rewritten at once when its structure changes and otherwise as a

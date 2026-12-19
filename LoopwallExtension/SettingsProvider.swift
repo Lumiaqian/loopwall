@@ -6,7 +6,8 @@ func buildSettingsViewModelsXPC() async -> AnyObject? {
     let bundleID = "local.lumiaqian.loopwall.extension"
     let library = VideoLibrary.shared
     library.scan()
-    let first = library.config.playlist.videoIDs.compactMap { library.entry(for: $0) }.first
+    let snapshot = library.snapshot
+    let first = snapshot.config.playlist.videoIDs.first.flatMap(snapshot.entry)
     let thumbnail = if let first {
         await library.generateThumbnail(for: first)
     } else {
