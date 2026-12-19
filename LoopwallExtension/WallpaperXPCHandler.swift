@@ -37,7 +37,9 @@ private func scheduleTeardown(for key: SurfaceKey) {
     let item = DispatchWorkItem {
         Lifecycle.teardownTimers[key] = nil
         let torn = SurfaceRegistry.shared.tearDown(key)
-        if torn { PlaybackStore.post(.surfaceRemoved(key)) }
+        if torn {
+            PlaybackStore.post(.surfaceRemoved(key))
+        }
         extensionLog("  [teardown] grace fired for \(key) → \(torn ? "stopped renderer + invalidated CAContext" : "nothing to tear down")")
     }
     Lifecycle.teardownTimers[key] = item

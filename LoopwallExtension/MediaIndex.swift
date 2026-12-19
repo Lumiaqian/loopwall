@@ -17,7 +17,9 @@ struct LibrarySnapshot: Sendable {
 
     func firstAvailableURL(_ resolve: (MediaEntry) -> URL?) -> URL? {
         for id in config.playlist.videoIDs {
-            if let entry = entry(for: id), let url = resolve(entry) { return url }
+            if let entry = entry(for: id), let url = resolve(entry) {
+                return url
+            }
         }
         return nil
     }

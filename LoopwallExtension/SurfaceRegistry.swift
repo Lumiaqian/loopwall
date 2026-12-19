@@ -117,7 +117,9 @@ final class SurfaceRegistry: Sendable {
                 let seeded = renderer.attach(to: boxedRoot.value, stillImage: still)
                 lock.withLock { $0.surfaces[key]?.renderer = renderer }
                 let replied = coldStart && seeded
-                if replied { completion?(true) }
+                if replied {
+                    completion?(true)
+                }
                 Task {
                     await PlaybackStore.shared.follow(renderer, surface: key)
                     await renderer.start()

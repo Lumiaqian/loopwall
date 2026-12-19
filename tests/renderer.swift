@@ -1,8 +1,10 @@
 import AVFoundation
 import Foundation
 
-// Keep test diagnostics out of the user's extension log.
-func extensionLog(_ message: String) { print(message) }
+/// Keep test diagnostics out of the user's extension log.
+func extensionLog(_ message: String) {
+    print(message)
+}
 func traceLog(_: @autoclosure () -> String) {}
 
 @main
