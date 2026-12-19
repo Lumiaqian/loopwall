@@ -1,5 +1,28 @@
 import Foundation
 
+/// XPC reads one revision at a time, including while a library reload is in flight.
+/// File availability is checked at request time, only up to the first usable item.
+struct LibrarySnapshot: Sendable {
+    let config: LibraryConfig
+    private let positions: [String: Int]
+
+    init(_ config: LibraryConfig = LibraryConfig()) {
+        self.config = config
+        positions = Dictionary(uniqueKeysWithValues: config.media.indices.map { (config.media[$0].id, $0) })
+    }
+
+    func entry(for id: String) -> MediaEntry? {
+        positions[id].map { config.media[$0] }
+    }
+
+    func firstAvailableURL(_ resolve: (MediaEntry) -> URL?) -> URL? {
+        for id in config.playlist.videoIDs {
+            if let entry = entry(for: id), let url = resolve(entry) { return url }
+        }
+        return nil
+    }
+}
+
 /// ID → entry and ID → file URL maps for the playlist queue. The 10 Hz tick reads
 /// these instead of stat-ing every video on every call; a file that appears or
 /// disappears is noticed by `refresh`, which the controller runs on reload, on a

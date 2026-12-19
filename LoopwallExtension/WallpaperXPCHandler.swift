@@ -178,9 +178,6 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         // A re-acquire of this surface (display woke / preview refresh / switch) cancels
         // its pending teardown, so a brief invalidate→re-acquire flicker doesn't drop it.
         cancelTeardown(for: key)
-        let videoURL = renderChoice.flatMap { VideoLibrary.shared.videoURL(for: $0) }
-        let cachedStill = loadCachedSnapshotImage(forChoice: renderChoice)
-
         // ---- REUSE: this surface's context already exists ----
         if let existing = registry.surface(for: key) {
             reuseSurface(existing, key: key, destination: destination, selection: selection, reply: reply)
@@ -188,6 +185,8 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         }
 
         // ---- CREATE: first acquire for this surface ----
+        let videoURL = renderChoice.flatMap { VideoLibrary.shared.videoURL(for: $0) }
+        let cachedStill = loadCachedSnapshotImage(forChoice: renderChoice)
         guard let (caContext, rootLayer) = makeRootContext(displayID: displayID, destSize: destSize, scaleFactor: scaleFactor, cachedStill: cachedStill, reply: reply) else {
             return
         }
@@ -373,8 +372,6 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         let choiceConfiguration = playlistChoiceID
         let renderChoice = selection?.videoID
         let position = selection?.positionSeconds ?? 0
-        let videoURL = renderChoice.flatMap { VideoLibrary.shared.videoURL(for: $0) }
-        let cachedStill = loadCachedSnapshotImage(forChoice: renderChoice)
         traceLog("  [acquire] REUSE ctx=\(existing.contextId) \(key) storedVideoID=\(existing.videoID ?? "nil") newChoice=\(choiceConfiguration) renderer=\(existing.renderer.map { "#\($0.debugID)" } ?? "nil")")
 
         // Geometry may have changed since this surface was created: a bigger or
@@ -396,7 +393,7 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
             traceLog("  [acquire] same choice (\(choiceConfiguration)) and renderer present → no swap")
             return
         }
-        guard let videoURL else {
+        guard let videoURL = renderChoice.flatMap({ VideoLibrary.shared.videoURL(for: $0) }) else {
             traceLog("  [acquire] no video for new choice, keeping current")
             return
         }
@@ -407,6 +404,7 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
             renderer.play(videoURL, at: position)
             registry.updateVideoID(choiceConfiguration, for: key)
         } else if registry.claimRendererCreate(for: key, root: existing.rootLayer) {
+            let cachedStill = loadCachedSnapshotImage(forChoice: renderChoice)
             let boxedRoot = SendableBox(value: existing.rootLayer)
             Task(name: "Attach renderer \(key)") { [boxedRoot, videoURL, cachedStill, position, key, choiceConfiguration] in
                 let renderer: VideoRenderer
@@ -495,11 +493,11 @@ final class WallpaperXPCHandler: NSObject, WallpaperExtensionXPCProtocol {
         markServed()
         let registry = SurfaceRegistry.shared
         let key = extractWallpaperUUID(fromID: id).flatMap { registry.key(forWallpaperID: $0) }
-        let sample = key.flatMap { registry.surface(for: $0)?.renderer?.clockSample() }
-        let fallback = VideoLibrary.shared.config.playlist.videoIDs.compactMap { VideoLibrary.shared.videoURL(for: $0) }.first
-        guard let url = sample?.url ?? fallback else { reply(nil, nil); return }
+        let surface = key.flatMap { registry.surface(for: $0) }
+        let sample = surface?.renderer?.clockSample()
+        guard let url = sample?.url ?? VideoLibrary.shared.firstAvailableURL() else { reply(nil, nil); return }
         let time = sample.map { CMTime(seconds: $0.seconds, preferredTimescale: 60_000) }
-        let displayPixels = key.flatMap { registry.surface(for: $0) }.map {
+        let displayPixels = surface.map {
             CGSize(width: $0.destSize.width * $0.scaleFactor, height: $0.destSize.height * $0.scaleFactor)
         }
         Task { await reply(createSnapshotViaRuntime(videoURL: url, currentTime: time, displayPixels: displayPixels), nil) }

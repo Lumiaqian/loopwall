@@ -304,6 +304,19 @@ require(mediaIndex.refresh(now: indexStart.addingTimeInterval(20), urlFor: statU
 require(!mediaIndex.refresh(now: indexStart.addingTimeInterval(30), urlFor: statURL), "an unchanged refresh reports no change")
 print("PASS: media index")
 
+var snapshotConfig = config
+snapshotConfig.playlist.videoIDs = [items[2].id, items[0].id, items[1].id]
+let librarySnapshot = LibrarySnapshot(snapshotConfig)
+let availableURL = URL(fileURLWithPath: "/v/available.mp4")
+var checkedIDs: [String] = []
+let firstAvailable = librarySnapshot.firstAvailableURL { entry in
+    checkedIDs.append(entry.id)
+    return entry == items[0] ? availableURL : nil
+}
+require(firstAvailable == availableURL && checkedIDs == [items[2].id, items[0].id], "snapshot skips missing files and stops at the first available item in playlist order")
+require(librarySnapshot.firstAvailableURL { _ in nil } == nil, "no snapshot when every file is unavailable")
+require(LibrarySnapshot().firstAvailableURL { _ in fatalError() } == nil, "empty library needs no file checks")
+
 /// Display list refresh: by event, with a slow safety net.
 let refreshedAt = Date(timeIntervalSince1970: 5_000)
 require(!PlaylistCadence.displayRefreshDue(dirty: false, lastRefresh: refreshedAt, now: refreshedAt.addingTimeInterval(0.1)), "a clean display list is not re-read every tick")
